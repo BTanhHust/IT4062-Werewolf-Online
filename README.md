@@ -4,7 +4,7 @@ Project cuối kỳ môn Thực hành Lập trình mạng (IT4062), nhóm 17.
 
 Mục tiêu: xây dựng trò chơi Ma Sói trực tuyến nhiều người chơi theo mô hình client–server, sử dụng TCP socket tự định nghĩa và server C chạy trên Linux/WSL2.
 
-> Trạng thái: Khởi tạo cấu trúc dự án. Chưa triển khai chức năng, chưa có bản build, chưa chạy kiểm thử.
+> Trạng thái M1: Có lớp truyền TCP, CLI, PING/ECHO/HELP/QUIT và kiểm thử mạng. Tài khoản, phòng, game engine, gateway và web chưa được triển khai.
 
 ## Kiến trúc dự kiến
 
@@ -39,3 +39,19 @@ Mục tiêu: xây dựng trò chơi Ma Sói trực tuyến nhiều người chơ
 - Bảo vệ dự kiến: 29/12/2026.
 
 Xem [yêu cầu dự kiến](docs/PROJECT_SPEC.md), [lộ trình](docs/ROADMAP.md) và [khởi tạo Git](docs/GIT_SETUP.md).
+
+## Chạy mốc M1
+
+Trên Linux hoặc Ubuntu/WSL:
+
+```bash
+make
+make test
+make coverage
+```
+
+Chạy server trong terminal thứ nhất: `./bin/werewolf_server`.
+Trong terminal thứ hai: `./bin/werewolf_client 127.0.0.1 5555`.
+Thử `PING`, `ECHO hello`, `HELP`, `QUIT`.
+
+Xem [giao thức v0.1](docs/PROTOCOL.md) và [luật game MVP](docs/GAME_RULES.md). Coverage ở mốc này chỉ đo hai module dùng chung (framing và protocol), chưa phải coverage toàn bộ hệ thống cuối kỳ.

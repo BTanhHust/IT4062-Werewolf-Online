@@ -1,0 +1,302 @@
+#define _POSIX_C_SOURCE 200809L
+#include "framing.h"
+#include "protocol.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+#define WW_MAX_CLIENTS 128
+#define WW_TX_CAP 32768u
+#define WW_IO_CHUNK 4096u
+
+typedef struct {
+    int fd;
+    int closing;
+    ww_framer input;
+    char output[WW_TX_CAP];
+    size_t sent;
+    size_t end;
+} client;
+
+static volatile sig_atomic_t running = 1;
+
+static void stop_server(int sig)
+{
+    (void)sig;
+    running = 0;
+}
+
+static int nonblocking(int fd)
+{
+    int flags = fcntl(fd, F_GETFL, 0);
+    return flags == -1 ? -1 : fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+}
+
+static void disconnect(client *c)
+{
+    if (c->fd >= 0) {
+        close(c->fd);
+    }
+    c->fd = -1;
+}
+
+static void connect_client(client *c, int fd)
+{
+    c->fd = fd;
+    c->closing = 0;
+    c->sent = 0;
+    c->end = 0;
+    ww_framer_init(&c->input);
+}
+
+static int enqueue(client *c, const char *message)
+{
+    size_t n = strlen(message);
+    size_t pending = c->end - c->sent;
+    if (n > WW_TX_CAP - pending) {
+        return -1; /* Slow client must not block other connections. */
+    }
+    if (n > WW_TX_CAP - c->end) {
+        memmove(c->output, c->output + c->sent, pending);
+        c->sent = 0;
+        c->end = pending;
+    }
+    memcpy(c->output + c->end, message, n);
+    c->end += n;
+    return 0;
+}
+
+static int process_line(void *context, const char *line)
+{
+    client *c = context;
+    char response[WW_RESPONSE_CAP];
+    ww_action action = ww_handle_command(line, response);
+    if (enqueue(c, response) != 0) {
+        disconnect(c);
+        return 1;
+    }
+    if (action == WW_CLOSE_CONNECTION) {
+        c->closing = 1;
+        return 1;
+    }
+    return 0;
+}
+
+static void read_client(client *c)
+{
+    char buffer[WW_IO_CHUNK];
+    ssize_t n = recv(c->fd, buffer, sizeof buffer, 0);
+    if (n == 0) {
+        c->closing = 1;
+        return;
+    }
+    if (n < 0) {
+        if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
+            disconnect(c);
+        }
+        return;
+    }
+    ww_frame_result result = ww_framer_feed(&c->input, buffer, (size_t)n,
+                                            process_line, c);
+    if (result == WW_FRAME_INVALID) {
+        if (enqueue(c, "ERR BAD_FRAME\n") != 0) {
+            disconnect(c);
+        } else {
+            c->closing = 1;
+        }
+    }
+}
+
+static void write_client(client *c)
+{
+    if (c->sent >= c->end) {
+        return;
+    }
+    ssize_t n = send(c->fd, c->output + c->sent, c->end - c->sent, 0);
+    if (n > 0) {
+        c->sent += (size_t)n;
+        if (c->sent == c->end) {
+            c->sent = c->end = 0;
+        }
+    } else if (n == 0 ||
+               (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
+        disconnect(c);
+    }
+}
+
+static void accept_clients(int listener, client *clients)
+{
+    for (int count = 0; count < 32; ++count) {
+        int fd = accept(listener, NULL, NULL);
+        if (fd == -1) {
+            if (errno == EINTR) {
+                continue;
+            }
+            if (errno != EAGAIN && errno != EWOULDBLOCK) {
+                perror("accept");
+            }
+            return;
+        }
+        if (nonblocking(fd) == -1) {
+            close(fd);
+            continue;
+        }
+        int slot;
+        for (slot = 0; slot < WW_MAX_CLIENTS; ++slot) {
+            if (clients[slot].fd == -1) {
+                break;
+            }
+        }
+        if (slot == WW_MAX_CLIENTS) {
+            const char full[] = "ERR SERVER_FULL\n";
+            (void)send(fd, full, sizeof full - 1, 0);
+            close(fd);
+        } else {
+            connect_client(&clients[slot], fd);
+        }
+    }
+}
+
+static int parse_port(const char *value, unsigned short *port)
+{
+    char *end = NULL;
+    errno = 0;
+    long candidate = strtol(value, &end, 10);
+    if (errno != 0 || !value[0] || *end != '\0' ||
+        candidate < 0 || candidate > 65535) {
+        return -1;
+    }
+    *port = (unsigned short)candidate;
+    return 0;
+}
+
+static int create_listener(const char *address, unsigned short port)
+{
+    int fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    int reuse = 1;
+    struct sockaddr_in addr = {0};
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(port);
+    if (inet_pton(AF_INET, address, &addr.sin_addr) != 1) {
+        close(fd);
+        errno = EINVAL;
+        return -1;
+    }
+    if (setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof reuse) < 0 ||
+        nonblocking(fd) < 0 ||
+        bind(fd, (struct sockaddr *)&addr, sizeof addr) < 0 ||
+        listen(fd, WW_MAX_CLIENTS) < 0) {
+        int saved = errno;
+        close(fd);
+        errno = saved;
+        return -1;
+    }
+    return fd;
+}
+
+int main(int argc, char **argv)
+{
+    unsigned short port = 5555;
+    const char *address = argc >= 3 ? argv[2] : "127.0.0.1";
+    if (argc > 3 || (argc >= 2 && parse_port(argv[1], &port) != 0)) {
+        fprintf(stderr, "Usage: %s [port 0-65535] [IPv4 bind address]\n", argv[0]);
+        return EXIT_FAILURE;
+    }
+    struct sigaction sa = {0};
+    sa.sa_handler = stop_server;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGINT, &sa, NULL);
+    sigaction(SIGTERM, &sa, NULL);
+    signal(SIGPIPE, SIG_IGN);
+
+    int listener = create_listener(address, port);
+    if (listener < 0) {
+        perror("listen");
+        return EXIT_FAILURE;
+    }
+    struct sockaddr_in bound = {0};
+    socklen_t length = sizeof bound;
+    if (getsockname(listener, (struct sockaddr *)&bound, &length) < 0) {
+        perror("getsockname");
+        close(listener);
+        return EXIT_FAILURE;
+    }
+
+    /* Static allocation: approximately 4 MiB, not on the call stack. */
+    static client clients[WW_MAX_CLIENTS];
+    struct pollfd fds[WW_MAX_CLIENTS + 1];
+    for (int i = 0; i < WW_MAX_CLIENTS; ++i) {
+        clients[i].fd = -1;
+    }
+    printf("Listening on %s:%u\n", address, (unsigned)ntohs(bound.sin_port));
+    fflush(stdout);
+
+    int exit_status = EXIT_SUCCESS;
+    while (running) {
+        fds[0] = (struct pollfd){.fd = listener, .events = POLLIN};
+        for (int i = 0; i < WW_MAX_CLIENTS; ++i) {
+            client *c = &clients[i];
+            short events = c->closing ? 0 : POLLIN;
+            if (c->sent < c->end) {
+                events |= POLLOUT;
+            }
+            fds[i + 1] = (struct pollfd){.fd = c->fd, .events = events};
+        }
+        if (poll(fds, WW_MAX_CLIENTS + 1, 1000) < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            perror("poll");
+            exit_status = EXIT_FAILURE;
+            break;
+        }
+        if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            fprintf(stderr, "Listener failed\n");
+            exit_status = EXIT_FAILURE;
+            break;
+        }
+        /* Process old slots before accept so stale revents cannot hit a new fd. */
+        for (int i = 0; i < WW_MAX_CLIENTS; ++i) {
+            client *c = &clients[i];
+            short events = fds[i + 1].revents;
+            if (c->fd < 0 || events == 0) {
+                continue;
+            }
+            if (events & (POLLERR | POLLNVAL)) {
+                disconnect(c);
+                continue;
+            }
+            if (!c->closing && (events & (POLLIN | POLLHUP))) {
+                read_client(c);
+            }
+            if (c->fd >= 0 && ((events & POLLOUT) || c->closing)) {
+                write_client(c);
+            }
+            if (c->fd >= 0 && c->closing && c->sent == c->end) {
+                disconnect(c);
+            } else if (c->fd >= 0 && c->closing && (events & POLLHUP)) {
+                disconnect(c); /* Full peer hangup; no further writes possible. */
+            }
+        }
+        if (fds[0].revents & POLLIN) {
+            accept_clients(listener, clients);
+        }
+    }
+    for (int i = 0; i < WW_MAX_CLIENTS; ++i) {
+        disconnect(&clients[i]);
+    }
+    close(listener);
+    return exit_status;
+}

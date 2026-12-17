@@ -45,4 +45,4 @@ git push
 
 Giữ mỗi commit phản ánh công việc thật, cách nhau ít nhất 30 phút theo yêu cầu học phần. Không tự ý commit credential, database người dùng, log nhạy cảm hoặc dữ liệu cá nhân.
 
-Chưa có lệnh build/test ở bản khởi tạo; sẽ bổ sung Makefile khi có mã nguồn.
+Mốc M1 đã có Makefile: chạy `make`, `make test`, `make coverage` theo README.
