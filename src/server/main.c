@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "framing.h"
 #include "protocol.h"
+#include "auth_command.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -12,9 +13,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
-#define WW_MAX_CLIENTS 128
+#define WW_MAX_CLIENTS WW_MAX_SESSIONS
 #define WW_TX_CAP 32768u
 #define WW_IO_CHUNK 4096u
 
@@ -25,6 +27,9 @@ typedef struct {
     char output[WW_TX_CAP];
     size_t sent;
     size_t end;
+    size_t slot;
+    ww_accounts *accounts;
+    ww_sessions *sessions;
 } client;
 
 static volatile sig_atomic_t running = 1;
@@ -44,6 +49,7 @@ static int nonblocking(int fd)
 static void disconnect(client *c)
 {
     if (c->fd >= 0) {
+        ww_session_logout(c->sessions, c->slot);
         close(c->fd);
     }
     c->fd = -1;
@@ -79,7 +85,9 @@ static int process_line(void *context, const char *line)
 {
     client *c = context;
     char response[WW_RESPONSE_CAP];
-    ww_action action = ww_handle_command(line, response);
+    ww_action action = WW_KEEP_CONNECTION;
+    if (!ww_auth_command(c->accounts, c->sessions, c->slot, line, response))
+        action = ww_handle_command(line, response);
     if (enqueue(c, response) != 0) {
         disconnect(c);
         return 1;
@@ -210,8 +218,9 @@ int main(int argc, char **argv)
 {
     unsigned short port = 5555;
     const char *address = argc >= 3 ? argv[2] : "127.0.0.1";
-    if (argc > 3 || (argc >= 2 && parse_port(argv[1], &port) != 0)) {
-        fprintf(stderr, "Usage: %s [port 0-65535] [IPv4 bind address]\n", argv[0]);
+    const char *db_path = argc >= 4 ? argv[3] : "runtime/accounts.db";
+    if (argc > 4 || (argc >= 2 && parse_port(argv[1], &port) != 0)) {
+        fprintf(stderr, "Usage: %s [port 0-65535] [IPv4 bind address] [database path]\n", argv[0]);
         return EXIT_FAILURE;
     }
     struct sigaction sa = {0};
@@ -234,11 +243,29 @@ int main(int argc, char **argv)
         return EXIT_FAILURE;
     }
 
+    umask(0077);
+    if (argc < 4 && mkdir("runtime", 0700) < 0 && errno != EEXIST) {
+        perror("runtime");
+        close(listener);
+        return EXIT_FAILURE;
+    }
+    ww_accounts accounts;
+    if (ww_accounts_open(&accounts, db_path) != 0) {
+        fprintf(stderr, "Cannot open account database\n");
+        close(listener);
+        return EXIT_FAILURE;
+    }
+    ww_sessions sessions;
+    ww_sessions_init(&sessions);
+
     /* Static allocation: approximately 4 MiB, not on the call stack. */
     static client clients[WW_MAX_CLIENTS];
     struct pollfd fds[WW_MAX_CLIENTS + 1];
     for (int i = 0; i < WW_MAX_CLIENTS; ++i) {
         clients[i].fd = -1;
+        clients[i].slot = (size_t)i;
+        clients[i].accounts = &accounts;
+        clients[i].sessions = &sessions;
     }
     printf("Listening on %s:%u\n", address, (unsigned)ntohs(bound.sin_port));
     fflush(stdout);
@@ -298,5 +325,6 @@ int main(int argc, char **argv)
         disconnect(&clients[i]);
     }
     close(listener);
+    ww_accounts_close(&accounts);
     return exit_status;
 }

@@ -4,7 +4,7 @@ Project cuối kỳ môn Thực hành Lập trình mạng (IT4062), nhóm 17.
 
 Mục tiêu: xây dựng trò chơi Ma Sói trực tuyến nhiều người chơi theo mô hình client–server, sử dụng TCP socket tự định nghĩa và server C chạy trên Linux/WSL2.
 
-> Trạng thái M1: Có lớp truyền TCP, CLI, PING/ECHO/HELP/QUIT và kiểm thử mạng. Tài khoản, phòng, game engine, gateway và web chưa được triển khai.
+> Trạng thái M2: Có lớp TCP, CLI, tài khoản SQLite, xác thực và quản lý phiên. Phòng, game engine, gateway và web chưa được triển khai.
 
 ## Kiến trúc dự kiến
 
@@ -40,9 +40,16 @@ Mục tiêu: xây dựng trò chơi Ma Sói trực tuyến nhiều người chơ
 
 Xem [yêu cầu dự kiến](docs/PROJECT_SPEC.md), [lộ trình](docs/ROADMAP.md) và [khởi tạo Git](docs/GIT_SETUP.md).
 
-## Chạy mốc M1
+## Chạy mốc M2
 
-Trên Linux hoặc Ubuntu/WSL:
+Trên Ubuntu/WSL, cài công cụ và thư viện phát triển một lần:
+
+```bash
+sudo apt update
+sudo apt install -y build-essential python3 libsqlite3-dev libssl-dev
+```
+
+Sau đó build và kiểm thử:
 
 ```bash
 make
@@ -52,6 +59,6 @@ make coverage
 
 Chạy server trong terminal thứ nhất: `./bin/werewolf_server`.
 Trong terminal thứ hai: `./bin/werewolf_client 127.0.0.1 5555`.
-Thử `PING`, `ECHO hello`, `HELP`, `QUIT`.
+Thử `PING`, `REGISTER Alice DemoPass123!`, `LOGIN Alice DemoPass123!`, `WHOAMI`, `LOGOUT`, `QUIT`. Dùng mật khẩu thử nghiệm, không dùng mật khẩu thật. Tài khoản lưu mặc định tại `runtime/accounts.db` (Git bỏ qua).
 
-Xem [giao thức v0.1](docs/PROTOCOL.md) và [luật game MVP](docs/GAME_RULES.md). Coverage ở mốc này chỉ đo hai module dùng chung (framing và protocol), chưa phải coverage toàn bộ hệ thống cuối kỳ.
+Xem [giao thức v0.2](docs/PROTOCOL.md), [tài khoản và phiên](docs/ACCOUNTS.md) và [luật game MVP](docs/GAME_RULES.md). Coverage mốc M2 đo các module framing, protocol, accounts, session và auth_command; chưa phải coverage toàn bộ hệ thống cuối kỳ.

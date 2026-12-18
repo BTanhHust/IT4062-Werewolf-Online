@@ -13,7 +13,7 @@ class NetworkTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.server = subprocess.Popen(
-            [str(ROOT / "bin/werewolf_server"), "0"],
+            [str(ROOT / "bin/werewolf_server"), "0", "127.0.0.1", ":memory:"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -59,7 +59,7 @@ class NetworkTests(unittest.TestCase):
             sock.sendall(b"\nNOT_A_COMMAND\nHELP\n")
             self.assertEqual(stream.readline(), b"ERR EMPTY_COMMAND\n")
             self.assertEqual(stream.readline(), b"ERR UNKNOWN_COMMAND\n")
-            self.assertEqual(stream.readline(), b"OK COMMANDS PING ECHO HELP QUIT\n")
+            self.assertEqual(stream.readline(), b"OK COMMANDS PING ECHO HELP QUIT REGISTER LOGIN LOGOUT WHOAMI\n")
 
     def test_quit_stops_pipeline(self):
         with self.connect() as (sock, stream):

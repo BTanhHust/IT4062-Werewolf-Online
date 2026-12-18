@@ -45,4 +45,4 @@ git push
 
 Giữ mỗi commit phản ánh công việc thật, cách nhau ít nhất 30 phút theo yêu cầu học phần. Không tự ý commit credential, database người dùng, log nhạy cảm hoặc dữ liệu cá nhân.
 
-Mốc M1 đã có Makefile: chạy `make`, `make test`, `make coverage` theo README.
+Từ M2 cần cài `libsqlite3-dev` và `libssl-dev` theo README. Makefile: chạy `make`, `make test`, `make coverage` theo README.

@@ -9,7 +9,7 @@ ww_action ww_handle_command(const char *line, char response[WW_RESPONSE_CAP])
     } else if (strcmp(line, "PING") == 0) {
         strcpy(response, "OK PONG\n");
     } else if (strcmp(line, "HELP") == 0) {
-        strcpy(response, "OK COMMANDS PING ECHO HELP QUIT\n");
+        strcpy(response, "OK COMMANDS PING ECHO HELP QUIT REGISTER LOGIN LOGOUT WHOAMI\n");
     } else if (strcmp(line, "QUIT") == 0) {
         strcpy(response, "OK BYE\n");
         return WW_CLOSE_CONNECTION;

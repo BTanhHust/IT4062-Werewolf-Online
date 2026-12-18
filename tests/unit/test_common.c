@@ -86,7 +86,7 @@ static void test_commands(void)
     } cases[] = {
         {"", "ERR EMPTY_COMMAND\n", WW_KEEP_CONNECTION},
         {"PING", "OK PONG\n", WW_KEEP_CONNECTION},
-        {"HELP", "OK COMMANDS PING ECHO HELP QUIT\n", WW_KEEP_CONNECTION},
+        {"HELP", "OK COMMANDS PING ECHO HELP QUIT REGISTER LOGIN LOGOUT WHOAMI\n", WW_KEEP_CONNECTION},
         {"QUIT", "OK BYE\n", WW_CLOSE_CONNECTION},
         {"ECHO", "OK ECHO\n", WW_KEEP_CONNECTION},
         {"ECHO hello", "OK ECHO hello\n", WW_KEEP_CONNECTION},
