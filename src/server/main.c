@@ -2,6 +2,7 @@
 #include "framing.h"
 #include "protocol.h"
 #include "auth_command.h"
+#include "room.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -30,6 +31,7 @@ typedef struct {
     size_t slot;
     ww_accounts *accounts;
     ww_sessions *sessions;
+    ww_lobby *lobby;
 } client;
 
 static volatile sig_atomic_t running = 1;
@@ -49,6 +51,7 @@ static int nonblocking(int fd)
 static void disconnect(client *c)
 {
     if (c->fd >= 0) {
+        ww_room_leave(c->lobby, c->slot);
         ww_session_logout(c->sessions, c->slot);
         close(c->fd);
     }
@@ -86,7 +89,9 @@ static int process_line(void *context, const char *line)
     client *c = context;
     char response[WW_RESPONSE_CAP];
     ww_action action = WW_KEEP_CONNECTION;
-    if (!ww_auth_command(c->accounts, c->sessions, c->slot, line, response))
+    if (strcmp(line, "LOGOUT") == 0) ww_room_leave(c->lobby, c->slot);
+    if (!ww_room_command(c->lobby, c->sessions, c->slot, line, response) &&
+        !ww_auth_command(c->accounts, c->sessions, c->slot, line, response))
         action = ww_handle_command(line, response);
     if (enqueue(c, response) != 0) {
         disconnect(c);
@@ -257,6 +262,8 @@ int main(int argc, char **argv)
     }
     ww_sessions sessions;
     ww_sessions_init(&sessions);
+    ww_lobby lobby;
+    ww_lobby_init(&lobby);
 
     /* Static allocation: approximately 4 MiB, not on the call stack. */
     static client clients[WW_MAX_CLIENTS];
@@ -266,6 +273,7 @@ int main(int argc, char **argv)
         clients[i].slot = (size_t)i;
         clients[i].accounts = &accounts;
         clients[i].sessions = &sessions;
+        clients[i].lobby = &lobby;
     }
     printf("Listening on %s:%u\n", address, (unsigned)ntohs(bound.sin_port));
     fflush(stdout);

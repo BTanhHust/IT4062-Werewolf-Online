@@ -59,7 +59,7 @@ class NetworkTests(unittest.TestCase):
             sock.sendall(b"\nNOT_A_COMMAND\nHELP\n")
             self.assertEqual(stream.readline(), b"ERR EMPTY_COMMAND\n")
             self.assertEqual(stream.readline(), b"ERR UNKNOWN_COMMAND\n")
-            self.assertEqual(stream.readline(), b"OK COMMANDS PING ECHO HELP QUIT REGISTER LOGIN LOGOUT WHOAMI\n")
+            self.assertEqual(stream.readline(), b"OK COMMANDS PING ECHO HELP QUIT REGISTER LOGIN LOGOUT WHOAMI ROOM_CREATE ROOM_JOIN ROOM_LEAVE ROOM_LIST ROOM_INFO ROOM_MODE READY UNREADY START\n")
 
     def test_quit_stops_pipeline(self):
         with self.connect() as (sock, stream):

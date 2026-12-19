@@ -1,0 +1,17 @@
+#ifndef WW_ROOM_H
+#define WW_ROOM_H
+#include "session.h"
+#include "protocol.h"
+#define WW_ROOM_MAX 16
+#define WW_ROOM_PLAYERS 12
+typedef struct {
+    unsigned id, mode, count;
+    size_t slots[WW_ROOM_PLAYERS];
+    int ready[WW_ROOM_PLAYERS];
+} ww_room;
+typedef struct { ww_room rooms[WW_ROOM_MAX]; unsigned next_id; } ww_lobby;
+void ww_lobby_init(ww_lobby *l);
+void ww_room_leave(ww_lobby *l, size_t slot);
+int ww_room_command(ww_lobby *l, const ww_sessions *s, size_t slot,
+                    const char *line, char response[WW_RESPONSE_CAP]);
+#endif

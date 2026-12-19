@@ -4,6 +4,8 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Werror
 BIN := bin
 COMMON := src/common/framing.c src/common/protocol.c
+ROOM := src/server/room.c
+ROOM_HEADERS := src/server/room.h
 AUTH := src/server/accounts.c src/server/session.c src/server/auth_command.c
 AUTH_HEADERS := src/server/accounts.h src/server/session.h src/server/auth_command.h
 AUTH_LIBS ?= -lsqlite3 -lcrypto
@@ -15,8 +17,8 @@ all: $(BIN)/werewolf_server $(BIN)/werewolf_client
 $(BIN):
 	mkdir -p $@
 
-$(BIN)/werewolf_server: src/server/main.c $(COMMON) $(HEADERS) $(AUTH) $(AUTH_HEADERS) | $(BIN)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) src/server/main.c $(COMMON) $(AUTH) -o $@ $(AUTH_LIBS)
+$(BIN)/werewolf_server: src/server/main.c $(COMMON) $(HEADERS) $(AUTH) $(AUTH_HEADERS) $(ROOM) $(ROOM_HEADERS) | $(BIN)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) src/server/main.c $(COMMON) $(AUTH) $(ROOM) -o $@ $(AUTH_LIBS)
 
 $(BIN)/werewolf_client: src/client_cli/main.c | $(BIN)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< -o $@
@@ -27,13 +29,18 @@ $(BIN)/test_common: tests/unit/test_common.c $(COMMON) $(HEADERS) | $(BIN)
 $(BIN)/test_accounts: tests/unit/test_accounts.c $(AUTH) $(AUTH_HEADERS) $(HEADERS) | $(BIN)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/unit/test_accounts.c $(AUTH) -o $@ $(AUTH_LIBS)
 
-unit: $(BIN)/test_common $(BIN)/test_accounts
+$(BIN)/test_room: tests/unit/test_room.c $(ROOM) $(ROOM_HEADERS) src/server/session.c | $(BIN)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/unit/test_room.c $(ROOM) src/server/session.c -o $@
+
+unit: $(BIN)/test_common $(BIN)/test_accounts $(BIN)/test_room
 	./$(BIN)/test_common
 	./$(BIN)/test_accounts
+	./$(BIN)/test_room
 
 integration: all
 	python3 tests/integration/test_network.py
 	python3 tests/integration/test_auth.py
+	python3 tests/integration/test_room.py
 
 test: unit integration
 
@@ -44,7 +51,9 @@ coverage:
 	./coverage/test_common
 	$(CC) $(CPPFLAGS) -std=c11 -Wall -Wextra -Wpedantic -Werror -O0 -g --coverage $(abspath tests/unit/test_accounts.c) $(abspath $(AUTH)) -o coverage/test_accounts $(AUTH_LIBS)
 	./coverage/test_accounts
-	cd coverage && gcov -b test_common-framing.gcno test_common-protocol.gcno test_accounts-accounts.gcno test_accounts-session.gcno test_accounts-auth_command.gcno
+	$(CC) $(CPPFLAGS) -std=c11 -Wall -Wextra -Wpedantic -Werror -O0 -g --coverage $(abspath tests/unit/test_room.c) $(abspath $(ROOM)) $(abspath src/server/session.c) -o coverage/test_room
+	./coverage/test_room
+	cd coverage && gcov -b test_common-framing.gcno test_common-protocol.gcno test_accounts-accounts.gcno test_accounts-session.gcno test_accounts-auth_command.gcno test_room-room.gcno
 
 clean:
 	rm -rf $(BIN) coverage
