@@ -16,6 +16,7 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <time.h>
 
 #define WW_MAX_CLIENTS WW_MAX_SESSIONS
 #define WW_TX_CAP 32768u
@@ -84,11 +85,22 @@ static int enqueue(client *c, const char *message)
     return 0;
 }
 
+static uint64_t monotonic_ms(void)
+{
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t) != 0) {
+        perror("clock_gettime");
+        exit(EXIT_FAILURE);
+    }
+    return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000;
+}
+
 static int process_line(void *context, const char *line)
 {
     client *c = context;
     char response[WW_RESPONSE_CAP];
     ww_action action = WW_KEEP_CONNECTION;
+    ww_lobby_tick(c->lobby, monotonic_ms());
     if (strcmp(line, "LOGOUT") == 0) ww_room_leave(c->lobby, c->slot);
     if (!ww_room_command(c->lobby, c->sessions, c->slot, line, response) &&
         !ww_auth_command(c->accounts, c->sessions, c->slot, line, response))
@@ -264,6 +276,12 @@ int main(int argc, char **argv)
     ww_sessions_init(&sessions);
     ww_lobby lobby;
     ww_lobby_init(&lobby);
+    const char *fast = getenv("WW_DEMO_FAST");
+    if (fast && strcmp(fast,"1")==0) {
+        lobby.actions_ms=2500;
+        lobby.witch_ms=2000;
+        lobby.hunter_ms=2000;
+    }
 
     /* Static allocation: approximately 4 MiB, not on the call stack. */
     static client clients[WW_MAX_CLIENTS];
@@ -289,7 +307,7 @@ int main(int argc, char **argv)
             }
             fds[i + 1] = (struct pollfd){.fd = c->fd, .events = events};
         }
-        if (poll(fds, WW_MAX_CLIENTS + 1, 1000) < 0) {
+        if (poll(fds, WW_MAX_CLIENTS + 1, 100) < 0) {
             if (errno == EINTR) {
                 continue;
             }
@@ -297,6 +315,7 @@ int main(int argc, char **argv)
             exit_status = EXIT_FAILURE;
             break;
         }
+        ww_lobby_tick(&lobby, monotonic_ms());
         if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
             fprintf(stderr, "Listener failed\n");
             exit_status = EXIT_FAILURE;

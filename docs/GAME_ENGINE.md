@@ -39,3 +39,31 @@ timer và chuyển pha. Các vai có per-role skill được bổ sung ở mốc
   tự động loại khỏi trận. Máy khách hiện lấy trạng thái bằng lệnh truy vấn.
 - Test unit kiểm tra phân bổ, lỗi RNG, khởi động lại, ngắt kết nối;
   test TCP kiểm tra sáu người, cách ly vai, người ngoài và mất kết nối.
+
+
+## M4.3 – Hành động ban đêm và giải quyết đêm
+
+- Trình tự ACTIONS (30 giây) → WITCH (15 giây) → HUNTER (15 giây nếu
+  Thợ săn bị Sói loại và còn kết nối) → DAY_DISCUSSION hoặc GAME_OVER.
+- Đồng hồ monotonic phía server; poll() kiểm tra định kỳ, kể cả khi không
+  có TCP request. Mỗi phòng có deadline riêng. WW_DEMO_FAST=1 là chế độ
+  kiểm thử tự động với 2,5/2/2 giây, không phải thời gian chơi thông thường.
+- Sói có một phiếu mỗi người; chỉ chọn người sống ngoài phe, hòa không
+  tấn công. Đồng đội được truy vấn riêng bằng WOLF_TEAM.
+- Tiên tri soi một lần/đêm, riêng tư chỉ nhận WOLF hoặc VILLAGE.
+- Bảo vệ có thể chọn bản thân; không bảo vệ một người hai đêm liên tiếp.
+- Phù thủy thấy mục tiêu tấn công đã khóa; có thể cứu người đó (kể cả
+  bản thân) và dùng độc vào người sống khác mình. Mỗi bình một lần/trận.
+  Bảo vệ hoặc cứu đều vô hiệu hóa đòn Sói, không vô hiệu hóa độc.
+  Cả hai bình có thể dùng trong cùng một đêm.
+- Thợ săn bị Sói loại có lượt bắn một người sống; nếu bị độc hoặc đã
+  offline khi bị loại thì không có lượt bắn. Không thắng/thua trước khi
+  lượt bắn hoàn thành. Lượt bắn do hết giờ giải quyết.
+- Phiếu/hành động đã được chấp nhận không bị xóa khi mất kết nối;
+  không có hành động mới từ phiên offline. Hết giờ bỏ qua người không
+  hành động. Không có reconnect.
+- Khi còn 0 Sói, Dân thắng; khi số Sói >= số Dân còn sống, Sói thắng.
+  Nếu chưa thắng/thua, dừng tại DAY_DISCUSSION trong mốc này. M4.4 sẽ
+  bổ sung chat, vote, vòng lặp ngày/đêm và kết quả chi tiết.
+
+Tham khảo lệnh và phản hồi trong PROTOCOL.md.

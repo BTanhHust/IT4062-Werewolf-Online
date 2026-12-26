@@ -19,7 +19,7 @@ Client CLI C ↔ TCP ↔ server C. Trong mốc giao diện, browser giao tiếp 
 | PING | OK PONG | Kiểm tra kết nối |
 | ECHO hello | OK ECHO hello | Kiểm tra truyền/nhận |
 | ECHO | OK ECHO | Echo trống |
-| HELP | OK COMMANDS PING ECHO HELP QUIT REGISTER LOGIN LOGOUT WHOAMI ROOM_CREATE ROOM_JOIN ROOM_LEAVE ROOM_LIST ROOM_INFO ROOM_MODE READY UNREADY START ROLE STATE | Liệt kê |
+| HELP | OK COMMANDS PING ECHO HELP QUIT REGISTER LOGIN LOGOUT WHOAMI ROOM_CREATE ROOM_JOIN ROOM_LEAVE ROOM_LIST ROOM_INFO ROOM_MODE READY UNREADY START ROLE STATE NIGHT_INFO RESULT WOLF_TARGET SEER_CHECK GUARD_TARGET WITCH_SAVE WITCH_POISON HUNTER_SHOT WITCH_INFO WOLF_TEAM | Liệt kê |
 | QUIT | OK BYE | Đóng sau khi gửi phản hồi |
 | Dòng trống | ERR EMPTY_COMMAND | Giữ kết nối |
 | Lệnh không hỗ trợ | ERR UNKNOWN_COMMAND | Giữ kết nối |
@@ -62,4 +62,32 @@ Chỉ một kết nối đăng nhập cùng tài khoản tại một thời đi�
 Xem [ROOMS.md](ROOMS.md) cho định dạng lệnh, giới hạn phòng và phản hồi. START khởi động trận; ROLE và STATE xem thông tin riêng và công khai.
 
 ## Dự kiến mở rộng (chưa triển khai)
-Các lệnh nghiệp vụ sẽ được bổ sung ở mốc tương ứng: CHAT, WOLF_CHAT, SKILL, VOTE, STATE, HISTORY. Server kiểm tra phiên, phòng, pha, vai trò và mục tiêu; sự kiện bất đồng bộ dùng tiền tố EVENT. Định dạng, mã lỗi, giới hạn và quyền từng lệnh sẽ được cập nhật trước khi bổ sung code.
+Các lệnh nghiệp vụ còn lại: CHAT, WOLF_CHAT, VOTE, HISTORY. Server kiểm tra phiên, phòng, pha, vai trò và mục tiêu; sự kiện bất đồng bộ dùng tiền tố EVENT. Định dạng, mã lỗi, giới hạn và quyền từng lệnh sẽ được cập nhật trước khi bổ sung code.
+
+
+## Ban đêm (M4.3)
+
+Các mục tiêu là account ID trong STATE, không phải socket slot. Tất cả
+lệnh dưới đây yêu cầu đăng nhập và đang ở phòng có trận.
+
+| Lệnh | Phản hồi thành công |
+|---|---|
+| NIGHT_INFO | OK NIGHT_INFO ACTIONS/WITCH/HUNTER remaining_ms |
+| RESULT | OK RESULT NONE/VILLAGE/WOLVES |
+| WOLF_TEAM | OK WOLF_TEAM id ... (riêng Sói sống) |
+| WOLF_TARGET id | OK SKILL_ACCEPTED |
+| SEER_CHECK id | OK SEER WOLF hoặc OK SEER VILLAGE |
+| GUARD_TARGET id | OK SKILL_ACCEPTED |
+| WITCH_INFO | OK WITCH_INFO attack_id heal_available poison_available |
+| WITCH_SAVE | OK SKILL_ACCEPTED |
+| WITCH_POISON id | OK SKILL_ACCEPTED |
+| HUNTER_SHOT id | OK SKILL_ACCEPTED |
+
+attack_id=0 nghĩa là Sói không chọn được mục tiêu. Các bình available là
+0/1 theo việc đã tiêu thụ từ các đêm trước; lựa chọn hiện tại giải quyết ở
+hạn đêm. Trước hạn có thể thay đổi mục tiêu Sói, Bảo vệ, độc, Thợ săn;
+Tiên tri chỉ được một lần soi, bình cứu không thể hủy. Server không phát
+kết quả hành động riêng tư cho người khác. Các lỗi: WRONG_PHASE,
+WRONG_STAGE, WRONG_ROLE, NOT_ALIVE, INVALID_TARGET, ALREADY_USED,
+REPEAT_GUARD, OFFLINE, INVALID_ARGUMENTS. WOLF_TEAM và RESULT không
+tiết lộ vai của người khác ngoài phe Sói.

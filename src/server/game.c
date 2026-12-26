@@ -124,3 +124,188 @@ ww_game_result ww_game_mark_disconnected(ww_game *game, int64_t account_id)
     game->players[i].connected = 0;
     return WW_GAME_OK;
 }
+
+const char *ww_night_stage_name(ww_night_stage stage)
+{
+    switch (stage) {
+        case WW_NIGHT_ACTIONS: return "ACTIONS";
+        case WW_NIGHT_WITCH: return "WITCH";
+        case WW_NIGHT_HUNTER: return "HUNTER";
+    }
+    return "UNKNOWN";
+}
+
+const char *ww_winner_name(ww_winner winner)
+{
+    switch (winner) {
+        case WW_WIN_NONE: return "NONE";
+        case WW_WIN_VILLAGE: return "VILLAGE";
+        case WW_WIN_WOLVES: return "WOLVES";
+    }
+    return "UNKNOWN";
+}
+
+const char *ww_game_error(ww_game_result result)
+{
+    switch (result) {
+        case WW_GAME_INVALID_PHASE: return "WRONG_PHASE";
+        case WW_GAME_INVALID_PLAYER: return "NOT_IN_GAME";
+        case WW_GAME_WRONG_ROLE: return "WRONG_ROLE";
+        case WW_GAME_NOT_ALIVE: return "NOT_ALIVE";
+        case WW_GAME_BAD_TARGET: return "INVALID_TARGET";
+        case WW_GAME_ALREADY_USED: return "ALREADY_USED";
+        case WW_GAME_REPEAT_GUARD: return "REPEAT_GUARD";
+        case WW_GAME_WRONG_STAGE: return "WRONG_STAGE";
+        case WW_GAME_OFFLINE: return "OFFLINE";
+        default: return "GAME_ERROR";
+    }
+}
+
+ww_game_result ww_game_skill(ww_game *g, int64_t actor, ww_skill skill,
+                             int64_t target, ww_role *inspected)
+{
+    static const ww_role required[] = {
+        WW_ROLE_WOLF, WW_ROLE_SEER, WW_ROLE_GUARD, WW_ROLE_WITCH,
+        WW_ROLE_WITCH, WW_ROLE_HUNTER, WW_ROLE_WITCH, WW_ROLE_WOLF
+    };
+    if (!g || (unsigned)skill >= WW_SKILL_COUNT) return WW_GAME_INVALID_ARGUMENT;
+    int i = ww_game_find_player(g, actor);
+    if (i < 0) return WW_GAME_INVALID_PLAYER;
+    ww_game_player *p = &g->players[i];
+    if (!p->connected) return WW_GAME_OFFLINE;
+    if (p->role != required[skill]) return WW_GAME_WRONG_ROLE;
+    if (skill == WW_SKILL_WOLF_TEAM) return p->alive ? WW_GAME_OK : WW_GAME_NOT_ALIVE;
+    if (g->phase != WW_PHASE_NIGHT) return WW_GAME_INVALID_PHASE;
+    if (skill == WW_SKILL_HUNTER) {
+        if (g->night_stage != WW_NIGHT_HUNTER || g->hunter_id != actor)
+            return WW_GAME_WRONG_STAGE;
+    } else {
+        if (!p->alive) return WW_GAME_NOT_ALIVE;
+        ww_night_stage stage = skill == WW_SKILL_SAVE || skill == WW_SKILL_POISON ||
+                               skill == WW_SKILL_WITCH_INFO ? WW_NIGHT_WITCH : WW_NIGHT_ACTIONS;
+        if (g->night_stage != stage) return WW_GAME_WRONG_STAGE;
+    }
+    if (skill == WW_SKILL_WITCH_INFO) return WW_GAME_OK;
+    if (skill == WW_SKILL_SAVE) {
+        if (g->heal_used) return WW_GAME_ALREADY_USED;
+        if (!g->attack_target) return WW_GAME_BAD_TARGET;
+        g->heal_selected = 1;
+        return WW_GAME_OK;
+    }
+    int t = ww_game_find_player(g, target);
+    if (t < 0 || !g->players[t].alive) return WW_GAME_BAD_TARGET;
+    ww_game_player *q = &g->players[t];
+    switch (skill) {
+        case WW_SKILL_WOLF:
+            if (q->role == WW_ROLE_WOLF) return WW_GAME_BAD_TARGET;
+            p->wolf_target = target;
+            return WW_GAME_OK;
+        case WW_SKILL_SEER:
+            if (actor == target) return WW_GAME_BAD_TARGET;
+            if (g->seer_target) return WW_GAME_ALREADY_USED;
+            if (!inspected) return WW_GAME_INVALID_ARGUMENT;
+            g->seer_target = target;
+            *inspected = q->role == WW_ROLE_WOLF ? WW_ROLE_WOLF : WW_ROLE_VILLAGER;
+            return WW_GAME_OK;
+        case WW_SKILL_GUARD:
+            if (target == g->last_guard_target) return WW_GAME_REPEAT_GUARD;
+            g->guard_target = target;
+            return WW_GAME_OK;
+        case WW_SKILL_POISON:
+            if (target == actor) return WW_GAME_BAD_TARGET;
+            if (g->poison_used) return WW_GAME_ALREADY_USED;
+            g->poison_target = target;
+            return WW_GAME_OK;
+        case WW_SKILL_HUNTER:
+            g->hunter_target = target;
+            return WW_GAME_OK;
+        default: return WW_GAME_INVALID_ARGUMENT;
+    }
+}
+
+static int64_t wolf_choice(const ww_game *g)
+{
+    unsigned votes[WW_GAME_MAX_PLAYERS] = {0};
+    for (unsigned i = 0; i < g->count; i++) {
+        const ww_game_player *p = &g->players[i];
+        if (p->role == WW_ROLE_WOLF && p->alive) {
+            int target = ww_game_find_player(g, p->wolf_target);
+            if (target >= 0) votes[target]++;
+        }
+    }
+    unsigned best = 0;
+    int64_t chosen = 0;
+    for (unsigned i = 0; i < g->count; i++) {
+        if (votes[i] > best) {
+            best = votes[i];
+            chosen = g->players[i].account_id;
+        } else if (votes[i] == best) chosen = 0;
+    }
+    return chosen;
+}
+
+ww_winner ww_game_check_winner(ww_game *g)
+{
+    unsigned wolves = 0, village = 0;
+    for (unsigned i = 0; i < g->count; i++) {
+        if (!g->players[i].alive) continue;
+        if (g->players[i].role == WW_ROLE_WOLF) wolves++;
+        else village++;
+    }
+    g->winner = wolves == 0 ? WW_WIN_VILLAGE : wolves >= village ? WW_WIN_WOLVES : WW_WIN_NONE;
+    if (g->winner != WW_WIN_NONE) g->phase = WW_PHASE_GAME_OVER;
+    return g->winner;
+}
+
+static void finish_night(ww_game *g)
+{
+    if (ww_game_check_winner(g) == WW_WIN_NONE) g->phase = WW_PHASE_DAY_DISCUSSION;
+}
+
+ww_game_result ww_game_advance_night(ww_game *g)
+{
+    if (!g || g->phase != WW_PHASE_NIGHT) return WW_GAME_INVALID_PHASE;
+    if (g->night_stage == WW_NIGHT_ACTIONS) {
+        g->attack_target = wolf_choice(g);
+        g->night_stage = WW_NIGHT_WITCH;
+    } else if (g->night_stage == WW_NIGHT_WITCH) {
+        int attacked = ww_game_find_player(g, g->attack_target);
+        int poisoned = ww_game_find_player(g, g->poison_target);
+        int saved = g->heal_selected || g->attack_target == g->guard_target;
+        g->last_guard_target = g->guard_target;
+        if (g->heal_selected) g->heal_used = 1;
+        if (poisoned >= 0) {
+            g->poison_used = 1;
+            g->players[poisoned].alive = 0;
+        }
+        if (attacked >= 0 && !saved) {
+            ww_game_player *p = &g->players[attacked];
+            p->alive = 0;
+            /* Poison suppresses the hunter's shot, even if also attacked. */
+            if (attacked != poisoned && p->role == WW_ROLE_HUNTER && p->connected) {
+                g->hunter_id = p->account_id;
+                g->night_stage = WW_NIGHT_HUNTER;
+                return WW_GAME_OK;
+            }
+        }
+        finish_night(g);
+    } else if (g->night_stage == WW_NIGHT_HUNTER) {
+        int shot = ww_game_find_player(g, g->hunter_target);
+        if (shot >= 0) g->players[shot].alive = 0;
+        finish_night(g);
+    } else return WW_GAME_WRONG_STAGE;
+    return WW_GAME_OK;
+}
+
+ww_game_result ww_game_begin_night(ww_game *g)
+{
+    if (!g || g->phase != WW_PHASE_DAY_VOTE) return WW_GAME_INVALID_PHASE;
+    g->round++;
+    g->phase = WW_PHASE_NIGHT;
+    g->night_stage = WW_NIGHT_ACTIONS;
+    g->attack_target = g->guard_target = g->seer_target = 0;
+    g->poison_target = g->hunter_id = g->hunter_target = 0;
+    g->heal_selected = 0;
+    for (unsigned i = 0; i < g->count; i++) g->players[i].wolf_target = 0;
+    return WW_GAME_OK;
+}

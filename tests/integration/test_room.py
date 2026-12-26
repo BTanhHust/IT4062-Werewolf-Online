@@ -1,6 +1,9 @@
 """Socket-level lobby tests."""
 import unittest
 import socket
+import time
+import os
+from unittest.mock import patch
 from contextlib import ExitStack
 import test_auth
 
@@ -61,6 +64,56 @@ class RoomTests(unittest.TestCase):
             self.cmd(clients[1], "START", "ERR GAME_IN_PROGRESS")
             self.cmd(clients[1], "STATE", public.replace("1:1:1 ", "1:1:0 ", 1))
             self.cmd(clients[1], "ROOM_LIST", "OK ROOMS 1:1:5")
+
+    def test_night_skills(self):
+        self.stop()
+        with patch.dict(os.environ, {"WW_DEMO_FAST": "1"}):
+            self.start()
+        with ExitStack() as stack:
+            clients = [stack.enter_context(self.client()) for _ in range(6)]
+            for i, c in enumerate(clients):
+                self.login(c, f"night{i}")
+                self.cmd(c, "ROOM_CREATE 1" if i == 0 else "ROOM_JOIN 1", "OK ROOM 1")
+            for c in clients:
+                self.cmd(c, "READY", "OK READY")
+            self.cmd(clients[0], "START", "OK GAME_STARTED")
+            by_role = {}
+            # Accounts from a fresh database are numbered 1-6.
+            for i, c in enumerate(clients, 1):
+                c[0].sendall(b"ROLE\n")
+                by_role[c[1].readline().decode().split()[2]] = (i, c)
+            w, wolf = by_role["WOLF"]
+            v, villager = by_role["VILLAGER"]
+            _, seer = by_role["SEER"]
+            _, witch = by_role["WITCH"]
+            _, guard = by_role["GUARD"]
+            self.cmd(wolf, "WOLF_TEAM", f"OK WOLF_TEAM {w}")
+            self.cmd(villager, "WOLF_TEAM", "ERR WRONG_ROLE")
+            self.cmd(wolf, f"WOLF_TARGET {v}", "OK SKILL_ACCEPTED")
+            self.cmd(seer, f"SEER_CHECK {w}", "OK SEER WOLF")
+            self.cmd(seer, f"SEER_CHECK {v}", "ERR ALREADY_USED")
+            self.cmd(guard, f"GUARD_TARGET {v}", "OK SKILL_ACCEPTED")
+            end = time.monotonic() + 6
+            while time.monotonic() < end:
+                witch[0].sendall(b"WITCH_INFO\n")
+                result = witch[1].readline().decode().strip()
+                if result.startswith("OK WITCH_INFO"):
+                    break
+                self.assertEqual(result, "ERR WRONG_STAGE")
+                time.sleep(0.05)
+            self.assertEqual(result, f"OK WITCH_INFO {v} 1 1")
+            self.cmd(villager, "WITCH_INFO", "ERR WRONG_ROLE")
+            self.cmd(witch, "WITCH_SAVE", "OK SKILL_ACCEPTED")
+            self.cmd(witch, f"WITCH_POISON {w}", "OK SKILL_ACCEPTED")
+            # No poll from any clients while the timer expires.
+            time.sleep(2.2)
+            self.cmd(villager, "RESULT", "OK RESULT VILLAGE")
+            villager[0].sendall(b"STATE\n")
+            state = villager[1].readline().decode().split()
+            self.assertEqual(state[:5], ["OK", "STATE", "1", "GAME_OVER", "1"])
+            self.assertIn(f"{w}:0:1", state)
+            self.assertIn(f"{v}:1:1", state)
+            self.assertNotIn("WOLF", state)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

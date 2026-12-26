@@ -41,5 +41,34 @@ int main(void) {
     T(1,"STATE","OK STATE 2 NIGHT 1 1:1:0 2:1:1 3:1:1 4:1:1 5:1:1 6:1:1");
     for(size_t i=1;i<6;i++) ww_room_leave(&l,i);
     T(6,"ROOM_LIST","OK ROOMS");
+    T(0,"ROOM_CREATE 1","OK ROOM 3");
+    T(0,"NIGHT_INFO","ERR GAME_NOT_STARTED");
+    for(size_t i=1;i<6;i++) T(i,"ROOM_JOIN 3","OK ROOM 3");
+    for(size_t i=0;i<6;i++) T(i,"READY","OK READY");
+    T(0,"START","OK GAME_STARTED");
+    /* Deterministic fixture only inside unit test; real TCP uses random roles. */
+    ww_game *g=&l.rooms[0].game;
+    for(unsigned i=0;i<6;i++) g->players[i].role=(ww_role)(i+1);
+    T(0,"NIGHT_INFO","OK NIGHT_INFO ACTIONS 30000");
+    T(0,"RESULT","OK RESULT NONE");
+    T(0,"WOLF_TEAM","OK WOLF_TEAM 1");
+    T(5,"WOLF_TEAM","ERR WRONG_ROLE");
+    T(0,"WOLF_TARGET 9223372036854775808","ERR INVALID_ARGUMENTS");
+    T(0,"WOLF_TARGET -1","ERR INVALID_ARGUMENTS");
+    T(0,"WOLF_TARGET","ERR INVALID_ARGUMENTS");
+    T(0,"WOLF_TARGET 4","OK SKILL_ACCEPTED");
+    T(1,"SEER_CHECK 1","OK SEER WOLF");
+    T(1,"SEER_CHECK 6","ERR ALREADY_USED");
+    T(2,"WITCH_INFO","ERR WRONG_STAGE");
+    ww_lobby_tick(&l,30000);
+    T(2,"WITCH_INFO","OK WITCH_INFO 4 1 1");
+    T(5,"WITCH_INFO","ERR WRONG_ROLE");
+    T(0,"NIGHT_INFO","OK NIGHT_INFO WITCH 15000");
+    ww_lobby_tick(&l,45000);
+    T(0,"NIGHT_INFO","OK NIGHT_INFO HUNTER 15000");
+    T(3,"HUNTER_SHOT 1","OK SKILL_ACCEPTED");
+    ww_lobby_tick(&l,60000);
+    T(1,"RESULT","OK RESULT VILLAGE");
+    T(1,"NIGHT_INFO","ERR WRONG_PHASE");
     puts("test_room passed"); return 0;
 }

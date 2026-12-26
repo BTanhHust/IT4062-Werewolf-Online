@@ -25,8 +25,8 @@ LOBBY → NIGHT → DAY_DISCUSSION → DAY_VOTE → NIGHT (lặp) hoặc GAME_OV
 - Sói sống bỏ phiếu chọn một người còn sống bên ngoài phe Sói. Mục tiêu duy nhất có số phiếu cao nhất bị tấn công; hòa hoặc không có phiếu hợp lệ thì không tấn công.
 - Tiên tri sống chọn một người còn sống khác mình, được nhận thông tin có thuộc phe Sói hay không. Kết quả riêng tư.
 - Bảo vệ sống chọn một người còn sống, được phép bảo vệ bản thân; không bảo vệ cùng mục tiêu hai đêm liên tiếp.
-- Tất cả hành động đều lưu theo ID, chỉ hợp lệ trong pha Night; có thể đổi lựa chọn đến khi hết giờ.
-- Server áp dụng bảo vệ và tấn công đồng thời khi hết giờ. Nếu mục tiêu tấn công được bảo vệ, không ai chết. Nếu không, người đó bị loại.
+- Tất cả hành động lưu theo account ID, hợp lệ trong giai đoạn tương ứng; Sói, Bảo vệ, bình độc và Thợ săn có thể đổi mục tiêu trước hạn. Tiên tri chỉ soi một lần mỗi đêm.
+- Server khóa phiếu Sói trước khi Phù thủy thao tác; áp dụng cứu, bảo vệ, tấn công và độc đồng thời. Cứu hoặc bảo vệ chặn đòn Sói, không chặn độc. Thợ săn bị Sói loại (không trúng độc) và còn kết nối có lượt bắn trước khi tính kết quả.
 - Kiểm tra thắng/thua ngay sau giải quyết đêm. Nếu chưa kết thúc mới sang ngày.
 
 ### DAY_DISCUSSION
@@ -46,7 +46,7 @@ LOBBY → NIGHT → DAY_DISCUSSION → DAY_VOTE → NIGHT (lặp) hoặc GAME_OV
 - Sau GAME_OVER mới công khai đầy đủ vai trò và lưu kết quả.
 
 ## Đồng hồ
-Mặc định dự kiến Night 45s, Discussion 90s, Vote 30s. Chế độ demo cục bộ có thể dùng 12s, 18s, 12s để hoàn thành trong 5 phút. Hạn và chuyển pha do server kiểm soát, không phụ thuộc đồng hồ của trình duyệt.
+Night mặc định gồm 30s hành động, 15s Phù thủy, thêm 15s nếu Thợ săn có lượt. Discussion 90s và Vote 30s là dự kiến cho mốc ban ngày. WW_DEMO_FAST=1 dùng thời gian 2,5/2/2s cho kiểm thử tự động. Hạn và chuyển pha do server kiểm soát, không phụ thuộc đồng hồ của trình duyệt.
 
 ## Kiểm thử bắt buộc khi viết engine
 - Phân vai đúng số lượng cho 6–12 người.
@@ -55,4 +55,4 @@ Mặc định dự kiến Night 45s, Discussion 90s, Vote 30s. Chế độ demo 
 - Kiểm tra chiến thắng sau đêm và ngày, không lộ dữ liệu bí mật.
 - Hai phòng đồng thời không trộn lẫn tài khoản, phiếu hoặc sự kiện.
 
-Phù thủy và Thợ săn nằm trong cấu hình vai trò bắt buộc. Kỹ năng cụ thể và thứ tự giải quyết sẽ được triển khai trong mốc gameplay; Phù thủy có thể dùng cả bình cứu và bình độc trong cùng một đêm, mỗi bình chỉ dùng một lần mỗi trận. Xếp hạng, reconnect và bot là mở rộng.
+Phù thủy và Thợ săn đã có kỹ năng ban đêm. Phù thủy có thể dùng cả bình cứu và bình độc trong cùng một đêm, mỗi bình chỉ dùng một lần mỗi trận. Thợ săn bị độc không được bắn; khi bị treo cổ sẽ được xử lý trong mốc ban ngày. Xếp hạng, reconnect và bot là mở rộng.

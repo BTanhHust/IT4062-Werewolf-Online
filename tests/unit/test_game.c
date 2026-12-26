@@ -128,12 +128,138 @@ static void test_start(void)
     assert(ww_game_start(&g,NULL,NULL)==WW_GAME_INVALID_COUNT);
 }
 
+static ww_game fixture(unsigned mode)
+{
+    ww_game g;
+    int64_t ids[12];
+    for(unsigned i=0;i<12;i++) ids[i]=i+1;
+    int choice=1;
+    assert(ww_game_prepare(&g,1,mode,ids,mode==1?6:8)==WW_GAME_OK);
+    assert(ww_game_start(&g,fixed_rng,&choice)==WW_GAME_OK);
+    return g;
+}
+
+#define S(g,a,skill,t,result) assert(ww_game_skill(&(g),a,skill,t,NULL)==result)
+static void test_night(void)
+{
+    ww_game g=fixture(1);
+    ww_role inspected=WW_ROLE_NONE;
+    assert(ww_game_skill(NULL,1,WW_SKILL_WOLF,2,NULL)==WW_GAME_INVALID_ARGUMENT);
+    S(g,1,WW_SKILL_COUNT,2,WW_GAME_INVALID_ARGUMENT);
+    S(g,99,WW_SKILL_WOLF,2,WW_GAME_INVALID_PLAYER);
+    S(g,6,WW_SKILL_WOLF,2,WW_GAME_WRONG_ROLE);
+    S(g,1,WW_SKILL_WOLF_TEAM,0,WW_GAME_OK);
+    S(g,1,WW_SKILL_WOLF,1,WW_GAME_BAD_TARGET);
+    S(g,1,WW_SKILL_WOLF,99,WW_GAME_BAD_TARGET);
+    S(g,1,WW_SKILL_WOLF,6,WW_GAME_OK);
+    S(g,1,WW_SKILL_WOLF,4,WW_GAME_OK);
+    S(g,2,WW_SKILL_SEER,2,WW_GAME_BAD_TARGET);
+    S(g,2,WW_SKILL_SEER,1,WW_GAME_INVALID_ARGUMENT);
+    assert(ww_game_skill(&g,2,WW_SKILL_SEER,1,&inspected)==WW_GAME_OK);
+    assert(inspected==WW_ROLE_WOLF);
+    S(g,2,WW_SKILL_SEER,6,WW_GAME_ALREADY_USED);
+    S(g,5,WW_SKILL_GUARD,5,WW_GAME_OK);
+    S(g,3,WW_SKILL_WITCH_INFO,0,WW_GAME_WRONG_STAGE);
+    S(g,4,WW_SKILL_HUNTER,1,WW_GAME_WRONG_STAGE);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    assert(g.night_stage==WW_NIGHT_WITCH && g.attack_target==4);
+    S(g,3,WW_SKILL_WITCH_INFO,0,WW_GAME_OK);
+    S(g,1,WW_SKILL_WOLF,6,WW_GAME_WRONG_STAGE);
+    S(g,3,WW_SKILL_SAVE,0,WW_GAME_OK);
+    S(g,3,WW_SKILL_POISON,3,WW_GAME_BAD_TARGET);
+    S(g,3,WW_SKILL_POISON,6,WW_GAME_OK);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    assert(g.phase==WW_PHASE_DAY_DISCUSSION && g.players[3].alive);
+    assert(!g.players[5].alive && g.heal_used && g.poison_used);
+    S(g,1,WW_SKILL_WOLF,2,WW_GAME_INVALID_PHASE);
+    assert(ww_game_advance_night(&g)==WW_GAME_INVALID_PHASE);
+    assert(ww_game_begin_night(&g)==WW_GAME_INVALID_PHASE);
+    g.phase=WW_PHASE_DAY_VOTE;
+    assert(ww_game_begin_night(&g)==WW_GAME_OK);
+    assert(g.round==2 && !g.attack_target && !g.seer_target && !g.players[0].wolf_target);
+    S(g,5,WW_SKILL_GUARD,5,WW_GAME_REPEAT_GUARD);
+    S(g,5,WW_SKILL_GUARD,4,WW_GAME_OK);
+    S(g,1,WW_SKILL_WOLF,4,WW_GAME_OK);
+    S(g,1,WW_SKILL_WOLF,6,WW_GAME_BAD_TARGET);
+    assert(ww_game_skill(&g,2,WW_SKILL_SEER,4,&inspected)==WW_GAME_OK);
+    assert(inspected==WW_ROLE_VILLAGER);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    S(g,3,WW_SKILL_SAVE,0,WW_GAME_ALREADY_USED);
+    S(g,3,WW_SKILL_POISON,1,WW_GAME_ALREADY_USED);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    assert(g.players[3].alive && g.phase==WW_PHASE_DAY_DISCUSSION);
+}
+
+static void test_resolution(void)
+{
+    ww_game g=fixture(1);
+    S(g,1,WW_SKILL_WOLF,4,WW_GAME_OK);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    assert(g.night_stage==WW_NIGHT_HUNTER && g.hunter_id==4 && !g.players[3].alive);
+    S(g,4,WW_SKILL_HUNTER,4,WW_GAME_BAD_TARGET);
+    S(g,4,WW_SKILL_HUNTER,1,WW_GAME_OK);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    assert(g.phase==WW_PHASE_GAME_OVER && g.winner==WW_WIN_VILLAGE);
+    S(g,1,WW_SKILL_WOLF_TEAM,0,WW_GAME_NOT_ALIVE);
+
+    g=fixture(1);
+    S(g,1,WW_SKILL_WOLF,4,WW_GAME_OK);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    S(g,3,WW_SKILL_POISON,4,WW_GAME_OK);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    assert(g.phase==WW_PHASE_DAY_DISCUSSION && !g.hunter_id && !g.players[3].alive);
+    g=fixture(1);
+    assert(ww_game_mark_disconnected(&g,4)==WW_GAME_OK);
+    S(g,4,WW_SKILL_HUNTER,1,WW_GAME_OFFLINE);
+    S(g,1,WW_SKILL_WOLF,4,WW_GAME_OK);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    assert(g.phase==WW_PHASE_DAY_DISCUSSION && !g.hunter_id);
+    g=fixture(1);
+    g.players[1].alive=0;
+    S(g,2,WW_SKILL_SEER,1,WW_GAME_NOT_ALIVE);
+    for(unsigned i=2;i<5;i++) g.players[i].alive=0;
+    assert(ww_game_check_winner(&g)==WW_WIN_WOLVES && g.phase==WW_PHASE_GAME_OVER);
+    g=fixture(2);
+    S(g,1,WW_SKILL_WOLF,7,WW_GAME_OK);
+    S(g,2,WW_SKILL_WOLF,8,WW_GAME_OK);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK && !g.attack_target);
+    S(g,4,WW_SKILL_SAVE,0,WW_GAME_BAD_TARGET);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK);
+    assert(g.players[6].alive && g.players[7].alive);
+    g=fixture(2);
+    S(g,1,WW_SKILL_WOLF,7,WW_GAME_OK);
+    S(g,2,WW_SKILL_WOLF,7,WW_GAME_OK);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK && g.attack_target==7);
+    assert(ww_game_advance_night(&g)==WW_GAME_OK && !g.players[6].alive);
+    g=fixture(1);
+    g.night_stage=(ww_night_stage)99;
+    assert(ww_game_advance_night(&g)==WW_GAME_WRONG_STAGE);
+}
+
+static void test_night_names(void)
+{
+    assert(!strcmp(ww_night_stage_name(WW_NIGHT_ACTIONS),"ACTIONS"));
+    assert(!strcmp(ww_night_stage_name(WW_NIGHT_WITCH),"WITCH"));
+    assert(!strcmp(ww_night_stage_name(WW_NIGHT_HUNTER),"HUNTER"));
+    assert(!strcmp(ww_night_stage_name((ww_night_stage)99),"UNKNOWN"));
+    assert(!strcmp(ww_winner_name(WW_WIN_NONE),"NONE"));
+    assert(!strcmp(ww_winner_name(WW_WIN_VILLAGE),"VILLAGE"));
+    assert(!strcmp(ww_winner_name(WW_WIN_WOLVES),"WOLVES"));
+    assert(!strcmp(ww_winner_name((ww_winner)99),"UNKNOWN"));
+    for(unsigned i=0;i<=WW_GAME_OFFLINE;i++) assert(ww_game_error((ww_game_result)i)[0]);
+}
+
 int main(void)
 {
     test_mode_config();
     test_prepare_roster();
     test_names();
     test_start();
+    test_night();
+    test_resolution();
+    test_night_names();
     puts("test_game passed");
     return 0;
 }
