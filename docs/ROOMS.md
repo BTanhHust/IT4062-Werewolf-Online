@@ -1,9 +1,22 @@
-# M3 – Lobby
-Authenticated commands: ROOM_CREATE mode, ROOM_JOIN id, ROOM_LIST, ROOM_INFO,
-ROOM_LEAVE, ROOM_MODE mode, READY, UNREADY, START.
-Modes 1/2/3 provisionally allow 6–8 / 8–12 / 10–12 players.
-ROOM_LIST returns id:mode:count tokens; ROOM_INFO returns id mode count followed
-by username:host:ready tokens. Membership or mode changes reset readiness.
-Host is the earliest remaining member. Logout/disconnect removes membership.
-16 rooms maximum. START validates host, minimum size and readiness, then returns
-ERR GAME_NOT_IMPLEMENTED until M4. No game state is started in M3.
+# M4.2 - Lobby and game initialization
+
+Authenticated commands: ROOM_CREATE mode, ROOM_JOIN id,
+ROOM_LIST, ROOM_INFO, ROOM_LEAVE, ROOM_MODE mode,
+READY, UNREADY, START, ROLE, STATE.
+
+Modes:
+- 1 wolf: 6-8 players.
+- 2 wolves: 8-12 players.
+- 3 wolves: 10-12 players.
+
+Maximum 16 rooms.
+The host can start the game when all players are ready
+and the minimum player count is satisfied.
+
+START assigns secret roles randomly and begins Night 1.
+ROLE returns only the requesting player's secret role.
+STATE returns public game information without revealing roles.
+
+Joining or changing settings during an active game is forbidden.
+Disconnected players remain in the game roster but are marked offline.
+Reconnecting to an active match is not implemented yet.

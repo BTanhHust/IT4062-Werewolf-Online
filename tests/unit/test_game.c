@@ -81,11 +81,59 @@ static void test_names(void)
     assert(strcmp(ww_phase_name(WW_PHASE_COUNT), "UNKNOWN") == 0);
 }
 
+static int fixed_rng(void *ctx, unsigned limit, unsigned *out)
+{
+    int mode = *(int *)ctx;
+    if (mode < 0) return -1;
+    *out = mode == 0 ? 0 : mode == 1 ? limit - 1 : limit;
+    return 0;
+}
+
+static void test_start(void)
+{
+    int64_t players[WW_GAME_MAX_PLAYERS];
+    for(unsigned i=0;i<WW_GAME_MAX_PLAYERS;i++) players[i]=100+i;
+    ww_game g = {0};
+    assert(ww_game_start(NULL,NULL,NULL)==WW_GAME_INVALID_ARGUMENT);
+    assert(ww_game_start(&g,NULL,NULL)==WW_GAME_INVALID_ARGUMENT);
+    for(unsigned mode=1;mode<=3;mode++) {
+        unsigned count=mode==1?6:mode==2?8:10;
+        for(int choice=-1;choice<=3;choice++) {
+            assert(ww_game_prepare(&g,1,mode,players,count)==WW_GAME_OK);
+            if(choice==-1||choice==2) {
+                assert(ww_game_start(&g,fixed_rng,&choice)==WW_GAME_RANDOM_FAILED);
+                assert(g.phase==WW_PHASE_LOBBY && g.round==0);
+                for(unsigned i=0;i<count;i++) assert(g.players[i].role==WW_ROLE_NONE);
+                continue;
+            }
+            assert(ww_game_start(&g,choice==3?NULL:fixed_rng,&choice)==WW_GAME_OK);
+            assert(g.phase==WW_PHASE_NIGHT && g.round==1);
+            unsigned roles[WW_ROLE_COUNT]={0};
+            for(unsigned i=0;i<count;i++) {
+                assert(g.players[i].account_id==players[i]);
+                assert(g.players[i].alive && g.players[i].connected);
+                roles[g.players[i].role]++;
+            }
+            ww_game_config cfg;
+            assert(ww_game_configure(mode,count,&cfg)==WW_GAME_OK);
+            assert(memcmp(roles,cfg.roles,sizeof roles)==0);
+            assert(ww_game_start(&g,NULL,NULL)==WW_GAME_INVALID_PHASE);
+            assert(ww_game_mark_disconnected(&g,100)==WW_GAME_OK);
+            assert(!g.players[0].connected && g.players[0].alive);
+            assert(ww_game_mark_disconnected(&g,999)==WW_GAME_INVALID_PLAYER);
+        }
+    }
+    assert(ww_game_prepare(&g,1,1,players,6)==WW_GAME_OK);
+    g.count=5;
+    assert(ww_game_start(&g,NULL,NULL)==WW_GAME_INVALID_COUNT);
+}
+
 int main(void)
 {
     test_mode_config();
     test_prepare_roster();
     test_names();
+    test_start();
     puts("test_game passed");
     return 0;
 }

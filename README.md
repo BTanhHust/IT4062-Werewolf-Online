@@ -4,7 +4,7 @@ Project cuối kỳ môn Thực hành Lập trình mạng (IT4062), nhóm 17.
 
 Mục tiêu: xây dựng trò chơi Ma Sói trực tuyến nhiều người chơi theo mô hình client–server, sử dụng TCP socket tự định nghĩa và server C chạy trên Linux/WSL2.
 
-> Trạng thái M3: Có TCP, CLI, tài khoản, phiên và lobby. Game engine, gateway và web chưa được triển khai.
+> Trạng thái M4.2: Có TCP, CLI, tài khoản, phiên, lobby, phân vai và khởi động trận. Hành động vai, chuyển pha, gateway và web chưa hoàn thành.
 
 ## Kiến trúc dự kiến
 

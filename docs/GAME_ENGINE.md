@@ -22,5 +22,20 @@ cấu hình tạm để kiểm thử, cần cân bằng qua trận thực tế.
 - `test_game.c`: kiểm thử số lượng theo tất cả mode; lỗi input; ID trùng;
   độc lập giữa hai trận; mapping enum; dữ liệu cũ không bị đổi nếu tạo lỗi.
 
-M4.2 sẽ phân vai ngẫu nhiên và tích hợp lệnh START. M4.3 sẽ triển khai
+M4.2 đã phân vai ngẫu nhiên và tích hợp lệnh START. M4.3 sẽ triển khai
 timer và chuyển pha. Các vai có per-role skill được bổ sung ở mốc sau.
+
+
+## M4.2 – Bắt đầu trận
+
+- Server xáo danh sách vai bằng Fisher–Yates, sử dụng OpenSSL RAND_bytes
+  và rejection sampling để không lệch phân bố.
+- START chỉ thành công nếu chủ phòng, đủ người và tất cả đã Ready.
+- ROLE: trả về OK ROLE <role> cho chính tài khoản yêu cầu.
+- STATE: OK STATE <room_id> <phase> <round> <account_id>:<alive>:<connected> ...
+  không chứa vai trò.
+- Trận khởi đầu ở NIGHT, vòng 1. Chưa có hành động vai, timer, chuyển pha,
+  bỏ phiếu hay tính thắng thua. Mất kết nối đánh dấu connected=0, không
+  tự động loại khỏi trận. Máy khách hiện lấy trạng thái bằng lệnh truy vấn.
+- Test unit kiểm tra phân bổ, lỗi RNG, khởi động lại, ngắt kết nối;
+  test TCP kiểm tra sáu người, cách ly vai, người ngoài và mất kết nối.

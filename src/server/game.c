@@ -1,4 +1,5 @@
 #include "game.h"
+#include <openssl/rand.h>
 
 ww_game_result ww_game_configure(unsigned mode, unsigned count, ww_game_config *out)
 {
@@ -76,4 +77,50 @@ const char *ww_phase_name(ww_phase phase)
     };
     if ((unsigned)phase >= WW_PHASE_COUNT) return "UNKNOWN";
     return names[phase];
+}
+
+static int secure_random(void *ctx, unsigned limit, unsigned *out)
+{
+    (void)ctx;
+    uint32_t value;
+    uint32_t threshold = (uint32_t)(0u - limit) % limit;
+    do {
+        if (RAND_bytes((unsigned char *)&value, sizeof value) != 1) return -1;
+    } while (value < threshold);
+    *out = value % limit;
+    return 0;
+}
+
+ww_game_result ww_game_start(ww_game *game, ww_game_rng rng, void *ctx)
+{
+    if (!game || !game->room_id) return WW_GAME_INVALID_ARGUMENT;
+    if (game->phase != WW_PHASE_LOBBY) return WW_GAME_INVALID_PHASE;
+    ww_game_config config;
+    ww_game_result result = ww_game_configure(game->mode, game->count, &config);
+    if (result != WW_GAME_OK) return result;
+    ww_role roles[WW_GAME_MAX_PLAYERS];
+    unsigned n = 0;
+    for (unsigned role = WW_ROLE_WOLF; role < WW_ROLE_COUNT; role++)
+        for (unsigned i = 0; i < config.roles[role]; i++)
+            roles[n++] = (ww_role)role;
+    if (!rng) rng = secure_random;
+    for (unsigned i = n; i > 1; i--) {
+        unsigned j = 0;
+        if (rng(ctx, i, &j) != 0 || j >= i) return WW_GAME_RANDOM_FAILED;
+        ww_role temp = roles[i-1];
+        roles[i-1] = roles[j];
+        roles[j] = temp;
+    }
+    for (unsigned i = 0; i < n; i++) game->players[i].role = roles[i];
+    game->round = 1;
+    game->phase = WW_PHASE_NIGHT;
+    return WW_GAME_OK;
+}
+
+ww_game_result ww_game_mark_disconnected(ww_game *game, int64_t account_id)
+{
+    int i = ww_game_find_player(game, account_id);
+    if (i < 0) return WW_GAME_INVALID_PLAYER;
+    game->players[i].connected = 0;
+    return WW_GAME_OK;
 }

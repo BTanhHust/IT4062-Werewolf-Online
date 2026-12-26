@@ -38,7 +38,8 @@ typedef struct {
 
 typedef enum {
     WW_GAME_OK, WW_GAME_INVALID_ARGUMENT, WW_GAME_INVALID_MODE,
-    WW_GAME_INVALID_COUNT, WW_GAME_INVALID_PLAYER, WW_GAME_DUPLICATE_PLAYER
+    WW_GAME_INVALID_COUNT, WW_GAME_INVALID_PLAYER, WW_GAME_DUPLICATE_PLAYER,
+    WW_GAME_INVALID_PHASE, WW_GAME_RANDOM_FAILED
 } ww_game_result;
 
 /* Returns the role allocation but does not yet assign secret roles. */
@@ -47,6 +48,10 @@ ww_game_result ww_game_configure(unsigned mode, unsigned count, ww_game_config *
    Invalid input leaves the previous game unchanged. */
 ww_game_result ww_game_prepare(ww_game *game, unsigned room_id, unsigned mode,
                                const int64_t *account_ids, unsigned count);
+/* RNG returns 0 on success and a number in [0, limit); NULL uses OpenSSL. */
+typedef int (*ww_game_rng)(void *ctx, unsigned limit, unsigned *out);
+ww_game_result ww_game_start(ww_game *game, ww_game_rng rng, void *ctx);
+ww_game_result ww_game_mark_disconnected(ww_game *game, int64_t account_id);
 int ww_game_find_player(const ww_game *game, int64_t account_id);
 const char *ww_role_name(ww_role role);
 const char *ww_phase_name(ww_phase phase);

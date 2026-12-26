@@ -39,10 +39,27 @@ class RoomTests(unittest.TestCase):
             self.cmd(clients[0], "START", "ERR NOT_ALL_READY")
             for c in clients:
                 self.cmd(c, "READY", "OK READY")
-            self.cmd(clients[0], "START", "ERR GAME_NOT_IMPLEMENTED")
+            self.cmd(clients[0], "START", "OK GAME_STARTED")
+            roles = []
+            for c in clients:
+                c[0].sendall(b"ROLE\n")
+                response = c[1].readline().decode().strip()
+                self.assertTrue(response.startswith("OK ROLE "), response)
+                roles.append(response.split()[2])
+            self.assertCountEqual(roles, ["WOLF", "SEER", "WITCH", "HUNTER", "GUARD", "VILLAGER"])
+            public = "OK STATE 1 NIGHT 1 " + " ".join(f"{i}:1:1" for i in range(1, 7))
+            for c in clients:
+                self.cmd(c, "STATE", public)
+            with self.client() as outsider:
+                self.cmd(outsider, "ROLE", "ERR NOT_AUTHENTICATED")
+                self.login(outsider, "outsider")
+                self.cmd(outsider, "ROOM_JOIN 1", "ERR GAME_IN_PROGRESS")
+                self.cmd(outsider, "STATE", "ERR NOT_IN_ROOM")
+                self.cmd(outsider, "ROLE", "ERR NOT_IN_ROOM")
             clients[0][0].shutdown(socket.SHUT_WR)
             self.assertEqual(clients[0][1].readline(), b"")
-            self.cmd(clients[1], "START", "ERR NOT_ENOUGH_PLAYERS")
+            self.cmd(clients[1], "START", "ERR GAME_IN_PROGRESS")
+            self.cmd(clients[1], "STATE", public.replace("1:1:1 ", "1:1:0 ", 1))
             self.cmd(clients[1], "ROOM_LIST", "OK ROOMS 1:1:5")
 
 if __name__ == "__main__":

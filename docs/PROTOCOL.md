@@ -19,7 +19,7 @@ Client CLI C ↔ TCP ↔ server C. Trong mốc giao diện, browser giao tiếp 
 | PING | OK PONG | Kiểm tra kết nối |
 | ECHO hello | OK ECHO hello | Kiểm tra truyền/nhận |
 | ECHO | OK ECHO | Echo trống |
-| HELP | OK COMMANDS PING ECHO HELP QUIT REGISTER LOGIN LOGOUT WHOAMI ROOM_CREATE ROOM_JOIN ROOM_LEAVE ROOM_LIST ROOM_INFO ROOM_MODE READY UNREADY START | Liệt kê |
+| HELP | OK COMMANDS PING ECHO HELP QUIT REGISTER LOGIN LOGOUT WHOAMI ROOM_CREATE ROOM_JOIN ROOM_LEAVE ROOM_LIST ROOM_INFO ROOM_MODE READY UNREADY START ROLE STATE | Liệt kê |
 | QUIT | OK BYE | Đóng sau khi gửi phản hồi |
 | Dòng trống | ERR EMPTY_COMMAND | Giữ kết nối |
 | Lệnh không hỗ trợ | ERR UNKNOWN_COMMAND | Giữ kết nối |
@@ -59,7 +59,7 @@ Chỉ một kết nối đăng nhập cùng tài khoản tại một thời đi�
 
 ## Lobby (M3)
 
-Xem [ROOMS.md](ROOMS.md) cho định dạng lệnh, giới hạn phòng và phản hồi. START chưa khởi động trận.
+Xem [ROOMS.md](ROOMS.md) cho định dạng lệnh, giới hạn phòng và phản hồi. START khởi động trận; ROLE và STATE xem thông tin riêng và công khai.
 
 ## Dự kiến mở rộng (chưa triển khai)
 Các lệnh nghiệp vụ sẽ được bổ sung ở mốc tương ứng: CHAT, WOLF_CHAT, SKILL, VOTE, STATE, HISTORY. Server kiểm tra phiên, phòng, pha, vai trò và mục tiêu; sự kiện bất đồng bộ dùng tiền tố EVENT. Định dạng, mã lỗi, giới hạn và quyền từng lệnh sẽ được cập nhật trước khi bổ sung code.
