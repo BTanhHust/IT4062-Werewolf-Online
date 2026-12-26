@@ -3,17 +3,18 @@
 Đây là lựa chọn thiết kế đề xuất cho nhóm 17, chưa phải lời khẳng định mọi tính năng đã hoàn thiện. Mục tiêu là game có thể chơi, dễ kiểm thử, không thêm vai phức tạp trước hạn.
 
 ## Phòng chơi
-- 6–12 người chơi/phòng. Một tài khoản chỉ tham gia một phòng tại cùng thời điểm.
+- Chế độ 1 sói: 6–8 người; chế độ 2 sói: 8–12 người; chế độ 3 sói: 10–12 người. Hai chế độ sau là cấu hình tạm, cần cân bằng qua chơi thử. Một tài khoản chỉ tham gia một phòng tại cùng thời điểm.
 - Có chủ phòng. Chỉ chủ phòng bắt đầu khi đủ người và tất cả đều Ready.
 - Khi chủ phòng rời trước khi bắt đầu, chuyển quyền cho thành viên vào sớm nhất còn lại; phòng rỗng bị xóa.
 - Mỗi trận dùng ID người chơi ổn định. Khi đang chơi, không cho người mới tham gia.
 - Phiên đầu: mất kết nối giữa trận đánh dấu người đó offline, bỏ lượt khi quá hạn; không cho đổi sang người chơi khác. Sau trận giải phóng slot. Tái kết nối là mở rộng.
 
 ## Vai trò
-| Người chơi | Sói | Tiên tri | Bảo vệ | Dân làng |
-|---|---:|---:|---:|---:|
-| 6–8 | 2 | 1 | 1 | N-4 |
-| 9–12 | 3 | 1 | 1 | N-5 |
+| Người chơi | Sói | Tiên tri | Phù thủy | Thợ săn | Bảo vệ | Dân làng |
+|---|---:|---:|---:|---:|---:|---:|
+| 6–8 (mode 1) | 1 | 1 | 1 | 1 | 1 | N-5 |
+| 8–12 (mode 2) | 2 | 1 | 1 | 1 | 1 | N-6 |
+| 10–12 (mode 3) | 3 | 1 | 1 | 1 | 1 | N-7 |
 
 Server trộn và chia vai ngẫu nhiên. Mỗi người chỉ được nhận vai của mình; Sói biết danh sách đồng đội. Không broadcast vai trò bí mật, hành động đêm hay kết quả Tiên tri cho người ngoài phe/đối tượng tương ứng.
 
@@ -54,4 +55,4 @@ Mặc định dự kiến Night 45s, Discussion 90s, Vote 30s. Chế độ demo 
 - Kiểm tra chiến thắng sau đêm và ngày, không lộ dữ liệu bí mật.
 - Hai phòng đồng thời không trộn lẫn tài khoản, phiếu hoặc sự kiện.
 
-Phù thủy, Thợ săn, xếp hạng, reconnect và bot: chỉ bổ sung khi 4 vai lõi, web, tests và load test hoàn tất.
+Phù thủy và Thợ săn nằm trong cấu hình vai trò bắt buộc. Kỹ năng cụ thể và thứ tự giải quyết sẽ được triển khai trong mốc gameplay; Phù thủy có thể dùng cả bình cứu và bình độc trong cùng một đêm, mỗi bình chỉ dùng một lần mỗi trận. Xếp hạng, reconnect và bot là mở rộng.

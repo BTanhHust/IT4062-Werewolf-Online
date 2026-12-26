@@ -6,6 +6,8 @@ BIN := bin
 COMMON := src/common/framing.c src/common/protocol.c
 ROOM := src/server/room.c
 ROOM_HEADERS := src/server/room.h
+GAME := src/server/game.c
+GAME_HEADERS := src/server/game.h
 AUTH := src/server/accounts.c src/server/session.c src/server/auth_command.c
 AUTH_HEADERS := src/server/accounts.h src/server/session.h src/server/auth_command.h
 AUTH_LIBS ?= -lsqlite3 -lcrypto
@@ -32,10 +34,14 @@ $(BIN)/test_accounts: tests/unit/test_accounts.c $(AUTH) $(AUTH_HEADERS) $(HEADE
 $(BIN)/test_room: tests/unit/test_room.c $(ROOM) $(ROOM_HEADERS) src/server/session.c | $(BIN)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/unit/test_room.c $(ROOM) src/server/session.c -o $@
 
-unit: $(BIN)/test_common $(BIN)/test_accounts $(BIN)/test_room
+$(BIN)/test_game: tests/unit/test_game.c $(GAME) $(GAME_HEADERS) | $(BIN)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/unit/test_game.c $(GAME) -o $@
+
+unit: $(BIN)/test_common $(BIN)/test_accounts $(BIN)/test_room $(BIN)/test_game
 	./$(BIN)/test_common
 	./$(BIN)/test_accounts
 	./$(BIN)/test_room
+	./$(BIN)/test_game
 
 integration: all
 	python3 tests/integration/test_network.py
@@ -53,7 +59,9 @@ coverage:
 	./coverage/test_accounts
 	$(CC) $(CPPFLAGS) -std=c11 -Wall -Wextra -Wpedantic -Werror -O0 -g --coverage $(abspath tests/unit/test_room.c) $(abspath $(ROOM)) $(abspath src/server/session.c) -o coverage/test_room
 	./coverage/test_room
-	cd coverage && gcov -b test_common-framing.gcno test_common-protocol.gcno test_accounts-accounts.gcno test_accounts-session.gcno test_accounts-auth_command.gcno test_room-room.gcno
+	$(CC) $(CPPFLAGS) -std=c11 -Wall -Wextra -Wpedantic -Werror -O0 -g --coverage $(abspath tests/unit/test_game.c) $(abspath $(GAME)) -o coverage/test_game
+	./coverage/test_game
+	cd coverage && gcov -b test_common-framing.gcno test_common-protocol.gcno test_accounts-accounts.gcno test_accounts-session.gcno test_accounts-auth_command.gcno test_room-room.gcno test_game-game.gcno
 
 clean:
 	rm -rf $(BIN) coverage
