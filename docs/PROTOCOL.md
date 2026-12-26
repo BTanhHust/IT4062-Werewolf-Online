@@ -19,7 +19,7 @@ Client CLI C ↔ TCP ↔ server C. Trong mốc giao diện, browser giao tiếp 
 | PING | OK PONG | Kiểm tra kết nối |
 | ECHO hello | OK ECHO hello | Kiểm tra truyền/nhận |
 | ECHO | OK ECHO | Echo trống |
-| HELP | OK COMMANDS PING ECHO HELP QUIT REGISTER LOGIN LOGOUT WHOAMI ROOM_CREATE ROOM_JOIN ROOM_LEAVE ROOM_LIST ROOM_INFO ROOM_MODE READY UNREADY START ROLE STATE NIGHT_INFO RESULT WOLF_TARGET SEER_CHECK GUARD_TARGET WITCH_SAVE WITCH_POISON HUNTER_SHOT WITCH_INFO WOLF_TEAM | Liệt kê |
+| HELP | OK COMMANDS PING ECHO HELP QUIT REGISTER LOGIN LOGOUT WHOAMI ROOM_CREATE ROOM_JOIN ROOM_LEAVE ROOM_LIST ROOM_INFO ROOM_MODE READY UNREADY START ROLE STATE NIGHT_INFO RESULT WOLF_TARGET SEER_CHECK GUARD_TARGET WITCH_SAVE WITCH_POISON HUNTER_SHOT WITCH_INFO WOLF_TEAM VOTE CHAT CHAT_READ WOLF_CHAT WOLF_READ TIMER ROSTER REVEAL REMATCH | Liệt kê |
 | QUIT | OK BYE | Đóng sau khi gửi phản hồi |
 | Dòng trống | ERR EMPTY_COMMAND | Giữ kết nối |
 | Lệnh không hỗ trợ | ERR UNKNOWN_COMMAND | Giữ kết nối |
@@ -62,7 +62,7 @@ Chỉ một kết nối đăng nhập cùng tài khoản tại một thời đi�
 Xem [ROOMS.md](ROOMS.md) cho định dạng lệnh, giới hạn phòng và phản hồi. START khởi động trận; ROLE và STATE xem thông tin riêng và công khai.
 
 ## Dự kiến mở rộng (chưa triển khai)
-Các lệnh nghiệp vụ còn lại: CHAT, WOLF_CHAT, VOTE, HISTORY. Server kiểm tra phiên, phòng, pha, vai trò và mục tiêu; sự kiện bất đồng bộ dùng tiền tố EVENT. Định dạng, mã lỗi, giới hạn và quyền từng lệnh sẽ được cập nhật trước khi bổ sung code.
+Lệnh HISTORY dự kiến bổ sung khi có lưu lịch sử trận. Server kiểm tra phiên, phòng, pha, vai trò và mục tiêu; sự kiện bất đồng bộ dùng tiền tố EVENT. Định dạng, mã lỗi, giới hạn và quyền từng lệnh sẽ được cập nhật trước khi bổ sung code.
 
 
 ## Ban đêm (M4.3)
@@ -91,3 +91,34 @@ kết quả hành động riêng tư cho người khác. Các lỗi: WRONG_PHASE
 WRONG_STAGE, WRONG_ROLE, NOT_ALIVE, INVALID_TARGET, ALREADY_USED,
 REPEAT_GUARD, OFFLINE, INVALID_ARGUMENTS. WOLF_TEAM và RESULT không
 tiết lộ vai của người khác ngoài phe Sói.
+
+## Thảo luận và kết quả (M4.4)
+
+Tất cả lệnh yêu cầu phiên hợp lệ và tư cách thành viên phòng đang có trận.
+
+| Lệnh | Phản hồi thành công |
+|---|---|
+| ROSTER | OK ROSTER id:username ... (kể cả người đã mất kết nối) |
+| TIMER | OK TIMER phase remaining_ms |
+| CHAT text | OK SENT seq |
+| CHAT_READ after | OK MESSAGE seq round sender_id text hoặc OK EMPTY |
+| WOLF_CHAT text | OK SENT seq |
+| WOLF_READ after | OK MESSAGE seq round sender_id text hoặc OK EMPTY |
+| VOTE id | OK VOTED |
+| HUNTER_SHOT id | OK SKILL_ACCEPTED trong lượt bắn ban ngày hoặc ban đêm |
+| REVEAL | OK REVEAL id:role ... khi GAME_OVER |
+| REMATCH | OK LOBBY khi chủ phòng yêu cầu sau GAME_OVER |
+
+Chat công khai chỉ gửi khi đang thảo luận, người chết vẫn đọc được.
+Chỉ Sói còn sống đọc được kênh Sói và chỉ gửi được trong NIGHT.
+Mỗi kênh mỗi phòng giữ 32 tin gần nhất, tối đa 240 byte mỗi tin.
+Đọc từ 0, sau đó truyền số thứ tự của tin vừa nhận để lấy tin kế.
+Nếu tin cũ bị ghi đè, server trả tin sớm nhất còn lại. Tách phản hồi
+MESSAGE ở năm dấu cách đầu để giữ nguyên nội dung. REMATCH xóa tin,
+vai và trạng thái sẵn sàng, client đặt lại cả hai con trỏ về 0.
+
+VOTE yêu cầu người bỏ phiếu còn sống, chọn người khác còn sống trong trận.
+Phiếu hợp lệ cuối cùng trước hạn được tính, kể cả khi người gửi rớt mạng.
+TIMER báo thời gian còn lại của bước hiện tại. Trong NIGHT, dùng thêm
+NIGHT_INFO để biết bước. Chế độ WW_DEMO_FAST=1 rút ngắn mỗi bước ban
+ngày xuống 2 giây cho kiểm thử tự động.

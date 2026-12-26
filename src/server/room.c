@@ -7,17 +7,28 @@
 void ww_lobby_init(ww_lobby *l) {
     memset(l, 0, sizeof *l); l->next_id = 1;
     l->actions_ms=30000; l->witch_ms=15000; l->hunter_ms=15000;
+    l->discussion_ms=90000; l->vote_ms=30000;
 }
 void ww_lobby_tick(ww_lobby *l,uint64_t now_ms) {
     l->now_ms=now_ms;
     for (unsigned i=0;i<WW_ROOM_MAX;i++) {
         ww_room *r=&l->rooms[i];
-        if (!r->count || r->game.phase!=WW_PHASE_NIGHT || now_ms<r->deadline_ms)
-            continue;
-        if(ww_game_advance_night(&r->game)!=WW_GAME_OK) continue;
-        if(r->game.phase!=WW_PHASE_NIGHT) r->deadline_ms=0;
-        else r->deadline_ms=now_ms+(r->game.night_stage==WW_NIGHT_WITCH ?
-                                    l->witch_ms : l->hunter_ms);
+        if (!r->count || !r->deadline_ms || now_ms < r->deadline_ms) continue;
+        ww_game *g = &r->game;
+        if (g->phase == WW_PHASE_NIGHT) ww_game_advance_night(g);
+        else ww_game_advance_day(g);
+        uint64_t duration = 0;
+        switch (g->phase) {
+            case WW_PHASE_NIGHT:
+                duration = g->night_stage == WW_NIGHT_ACTIONS ? l->actions_ms :
+                           g->night_stage == WW_NIGHT_WITCH ? l->witch_ms : l->hunter_ms;
+                break;
+            case WW_PHASE_DAY_DISCUSSION: duration = l->discussion_ms; break;
+            case WW_PHASE_DAY_VOTE: duration = l->vote_ms; break;
+            case WW_PHASE_DAY_HUNTER: duration = l->hunter_ms; break;
+            default: break;
+        }
+        r->deadline_ms = duration ? now_ms + duration : 0;
     }
 }
 static int64_t account_number(const char *s) {
@@ -59,11 +70,92 @@ static unsigned number(const char *s) {
 }
 static unsigned capacity(unsigned mode) { return mode==1?8:12; }
 static unsigned minimum(unsigned mode) { return mode==1?6:mode==2?8:10; }
+/* The order here matches the additional commands after the eight skills. */
+enum { CMD_VOTE = 13 + WW_SKILL_COUNT, CMD_CHAT, CMD_CHAT_READ,
+       CMD_WOLF_CHAT, CMD_WOLF_READ, CMD_TIMER, CMD_ROSTER, CMD_REVEAL, CMD_REMATCH };
+
+static const char *chat_command(ww_room *r, const ww_game_player *player,
+                                unsigned cmd, const char *arg, char *out)
+{
+    int wolves = cmd == CMD_WOLF_CHAT || cmd == CMD_WOLF_READ;
+    int sending = cmd == CMD_CHAT || cmd == CMD_WOLF_CHAT;
+    if (wolves && player->role != WW_ROLE_WOLF) return "WRONG_ROLE";
+    if ((wolves || sending) && !player->alive) return "NOT_ALIVE";
+    ww_chat *chat = wolves ? &r->wolf_chat : &r->public_chat;
+    if (sending) {
+        if (r->game.phase != (wolves ? WW_PHASE_NIGHT : WW_PHASE_DAY_DISCUSSION))
+            return "WRONG_PHASE";
+        if (!arg || !arg[strspn(arg, " \t")] || strlen(arg) > WW_CHAT_BYTES)
+            return "INVALID_ARGUMENTS";
+        ww_message *msg = &chat->entries[chat->count % WW_CHAT_SIZE];
+        msg->round = r->game.round;
+        msg->sender = player->account_id;
+        strcpy(msg->text, arg);
+        chat->count++;
+        snprintf(out, WW_RESPONSE_CAP, "OK SENT %" PRIu64 "\n", chat->count);
+    } else {
+        if (!arg || (strcmp(arg, "0") && !account_number(arg))) return "INVALID_ARGUMENTS";
+        uint64_t after = (uint64_t)account_number(arg);
+        if (after >= chat->count) {
+            strcpy(out, "OK EMPTY\n");
+            return NULL;
+        }
+        if (chat->count - after > WW_CHAT_SIZE) after = chat->count - WW_CHAT_SIZE;
+        const ww_message *msg = &chat->entries[after % WW_CHAT_SIZE];
+        snprintf(out, WW_RESPONSE_CAP, "OK MESSAGE %" PRIu64 " %u %" PRId64 " %s\n",
+                 after+1, msg->round, msg->sender, msg->text);
+    }
+    return NULL;
+}
+
+static void match_command(ww_lobby *l, ww_room *r, unsigned member, int64_t actor,
+                          unsigned cmd, const char *arg, char *out)
+{
+    ww_game *g = &r->game;
+    int i = ww_game_find_player(g, actor);
+    if (i < 0) { strcpy(out, "ERR NOT_IN_GAME\n"); return; }
+    if (cmd == CMD_VOTE) {
+        ww_game_result result = ww_game_vote(g, actor, account_number(arg));
+        if (result == WW_GAME_OK) strcpy(out, "OK VOTED\n");
+        else snprintf(out, WW_RESPONSE_CAP, "ERR %s\n", ww_game_error(result));
+    } else if (cmd >= CMD_CHAT && cmd <= CMD_WOLF_READ) {
+        const char *error = chat_command(r, &g->players[i], cmd, arg, out);
+        if (error) snprintf(out, WW_RESPONSE_CAP, "ERR %s\n", error);
+    } else if (cmd == CMD_TIMER) {
+        uint64_t ms = r->deadline_ms > l->now_ms ? r->deadline_ms - l->now_ms : 0;
+        snprintf(out, WW_RESPONSE_CAP, "OK TIMER %s %" PRIu64 "\n", ww_phase_name(g->phase), ms);
+    } else if (cmd == CMD_ROSTER || cmd == CMD_REVEAL) {
+        if (cmd == CMD_REVEAL && g->phase != WW_PHASE_GAME_OVER) {
+            strcpy(out, "ERR WRONG_PHASE\n");
+            return;
+        }
+        strcpy(out, cmd == CMD_ROSTER ? "OK ROSTER" : "OK REVEAL");
+        for (unsigned n = 0; n < g->count; n++) {
+            size_t k = strlen(out);
+            snprintf(out+k, WW_RESPONSE_CAP-k, " %" PRId64 ":%s", g->players[n].account_id,
+                     cmd == CMD_ROSTER ? r->names[n] : ww_role_name(g->players[n].role));
+        }
+        strcat(out, "\n");
+    } else if (member != 0) strcpy(out, "ERR NOT_HOST\n");
+    else if (g->phase != WW_PHASE_GAME_OVER) strcpy(out, "ERR WRONG_PHASE\n");
+    else {
+        memset(g, 0, sizeof *g);
+        memset(&r->public_chat, 0, sizeof r->public_chat);
+        memset(&r->wolf_chat, 0, sizeof r->wolf_chat);
+        memset(r->names, 0, sizeof r->names);
+        r->deadline_ms = 0;
+        reset_ready(r);
+        strcpy(out, "OK LOBBY\n");
+    }
+}
+
 int ww_room_command(ww_lobby *l,const ww_sessions *s,size_t slot,
                     const char *line,char response[WW_RESPONSE_CAP]) {
     const char *words[]={"ROOM_CREATE","ROOM_LIST","ROOM_JOIN","ROOM_LEAVE","ROOM_INFO","ROOM_MODE","READY","UNREADY","START","ROLE","STATE","NIGHT_INFO","RESULT",
         "WOLF_TARGET","SEER_CHECK","GUARD_TARGET","WITCH_SAVE","WITCH_POISON",
-        "HUNTER_SHOT","WITCH_INFO","WOLF_TEAM"};
+        "HUNTER_SHOT","WITCH_INFO","WOLF_TEAM","VOTE","CHAT","CHAT_READ",
+        "WOLF_CHAT","WOLF_READ","TIMER","ROSTER","REVEAL","REMATCH"};
+    _Static_assert(sizeof words/sizeof words[0] == CMD_REMATCH+1, "command order");
     unsigned cmd=0,j=0; const char *arg=strchr(line,' ');
     size_t len=arg?(size_t)(arg-line):strlen(line);
     for (;cmd<sizeof words/sizeof words[0];cmd++) if (strlen(words[cmd])==len&&!memcmp(line,words[cmd],len)) break;
@@ -73,9 +165,9 @@ int ww_room_command(ww_lobby *l,const ww_sessions *s,size_t slot,
     if (!account) REPLY("ERR NOT_AUTHENTICATED");
     unsigned n=number(arg?arg+1:NULL);
     if (cmd==0||cmd==2||cmd==5) { if (!n) REPLY("ERR INVALID_ARGUMENTS"); }
-    else if (cmd==13||cmd==14||cmd==15||cmd==17||cmd==18) {
+    else if (cmd==13||cmd==14||cmd==15||cmd==17||cmd==18||cmd==CMD_VOTE) {
         if (!account_number(arg?arg+1:NULL)) REPLY("ERR INVALID_ARGUMENTS");
-    } else if (arg) REPLY("ERR INVALID_ARGUMENTS");
+    } else if (arg && !(cmd>=CMD_CHAT && cmd<=CMD_WOLF_READ)) REPLY("ERR INVALID_ARGUMENTS");
     ww_room *r=find_member(l,slot,&j);
     if (cmd==1) {
         strcpy(response,"OK ROOMS");
@@ -134,6 +226,10 @@ int ww_room_command(ww_lobby *l,const ww_sessions *s,size_t slot,
     }
     if(cmd>=11) {
         if(r->game.phase==WW_PHASE_LOBBY) REPLY("ERR GAME_NOT_STARTED");
+        if(cmd>=CMD_VOTE) {
+            match_command(l,r,j,account->id,cmd,arg?arg+1:NULL,response);
+            return 1;
+        }
         if(cmd==11) {
             if(r->game.phase!=WW_PHASE_NIGHT) REPLY("ERR WRONG_PHASE");
             uint64_t remaining=r->deadline_ms>l->now_ms?r->deadline_ms-l->now_ms:0;
@@ -189,6 +285,11 @@ int ww_room_command(ww_lobby *l,const ww_sessions *s,size_t slot,
         ww_game candidate;
         if(ww_game_prepare(&candidate,r->id,r->mode,r->member_ids,r->count)!=WW_GAME_OK ||
            ww_game_start(&candidate,NULL,NULL)!=WW_GAME_OK) REPLY("ERR GAME_START_FAILED");
+        for(unsigned i=0;i<r->count;i++) {
+            const ww_account *a=ww_session_current(s,r->slots[i]);
+            if(!a || a->id!=r->member_ids[i]) REPLY("ERR GAME_START_FAILED");
+            snprintf(r->names[i],sizeof r->names[i],"%s",a->username);
+        }
         r->game=candidate;
         r->deadline_ms=l->now_ms+l->actions_ms;
         REPLY("OK GAME_STARTED");

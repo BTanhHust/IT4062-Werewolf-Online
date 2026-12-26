@@ -115,5 +115,68 @@ class RoomTests(unittest.TestCase):
             self.assertIn(f"{v}:1:1", state)
             self.assertNotIn("WOLF", state)
 
+    def request(self, c, line):
+        c[0].sendall((line + "\n").encode())
+        return c[1].readline().decode().rstrip("\n")
+
+    def wait_phase(self, c, phase, round_no):
+        deadline = time.monotonic() + 12
+        while time.monotonic() < deadline:
+            state = self.request(c, "STATE").split()
+            if state[3:5] == [phase, str(round_no)]:
+                return state
+            time.sleep(0.05)
+        self.fail(f"Expected {phase} round {round_no}, got {state}")
+
+    def test_day_cycle_and_rematch(self):
+        self.stop()
+        with patch.dict(os.environ, {"WW_DEMO_FAST": "1"}):
+            self.start()
+        with ExitStack() as stack:
+            clients = [stack.enter_context(self.client()) for _ in range(6)]
+            for i, c in enumerate(clients):
+                self.login(c, f"daily{i}")
+                self.cmd(c, "ROOM_CREATE 1" if i == 0 else "ROOM_JOIN 1", "OK ROOM 1")
+            for c in clients:
+                self.cmd(c, "READY", "OK READY")
+            host = clients[0]
+            self.cmd(host, "START", "OK GAME_STARTED")
+            roles = [self.request(c, "ROLE").split()[2] for c in clients]
+            w, h = roles.index("WOLF")+1, roles.index("HUNTER")+1
+            wolf, hunter = clients[w-1], clients[h-1]
+            self.cmd(host, "REVEAL", "ERR WRONG_PHASE")
+            self.cmd(wolf, "WOLF_CHAT secret", "OK SENT 1")
+            self.cmd(hunter, "WOLF_READ 0", "ERR WRONG_ROLE")
+            self.cmd(wolf, "WOLF_READ 0", f"OK MESSAGE 1 1 {w} secret")
+            self.wait_phase(host, "DAY_DISCUSSION", 1)
+            self.cmd(hunter, "CHAT_READ 0", "OK EMPTY")
+            self.cmd(hunter, "CHAT Chào mọi người", "OK SENT 1")
+            self.cmd(wolf, "CHAT_READ 0", f"OK MESSAGE 1 1 {h} Chào mọi người")
+            self.cmd(wolf, f"VOTE {h}", "ERR WRONG_PHASE")
+            self.wait_phase(host, "DAY_VOTE", 1)
+            self.cmd(wolf, f"VOTE {h}", "OK VOTED")
+            self.cmd(hunter, f"VOTE {w}", "OK VOTED")
+            state = self.wait_phase(host, "NIGHT", 2)
+            self.assertTrue(all(x.endswith(":1:1") for x in state[5:]))
+            self.wait_phase(host, "DAY_VOTE", 2)
+            self.cmd(wolf, f"VOTE {h}", "OK VOTED")
+            self.wait_phase(host, "DAY_HUNTER", 2)
+            self.cmd(hunter, f"HUNTER_SHOT {w}", "OK SKILL_ACCEPTED")
+            state = self.wait_phase(host, "GAME_OVER", 2)
+            self.assertIn(f"{w}:0:1", state)
+            self.assertIn(f"{h}:0:1", state)
+            self.cmd(host, "RESULT", "OK RESULT VILLAGE")
+            self.cmd(host, "REVEAL", "OK REVEAL " + " ".join(
+                f"{i}:{role}" for i, role in enumerate(roles, 1)))
+            self.cmd(clients[1], "REMATCH", "ERR NOT_HOST")
+            self.cmd(host, "REMATCH", "OK LOBBY")
+            self.cmd(host, "START", "ERR NOT_ALL_READY")
+            for c in clients:
+                self.cmd(c, "READY", "OK READY")
+            self.cmd(host, "START", "OK GAME_STARTED")
+            self.cmd(host, "CHAT_READ 0", "OK EMPTY")
+            self.cmd(host, "REVEAL", "ERR WRONG_PHASE")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

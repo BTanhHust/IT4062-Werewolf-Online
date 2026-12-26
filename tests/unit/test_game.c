@@ -70,7 +70,7 @@ static void test_prepare_roster(void)
 static void test_names(void)
 {
     const char *roles[] = {"NONE", "WOLF", "SEER", "WITCH", "HUNTER", "GUARD", "VILLAGER"};
-    const char *phases[] = {"LOBBY", "NIGHT", "DAY_DISCUSSION", "DAY_VOTE", "GAME_OVER"};
+    const char *phases[] = {"LOBBY", "NIGHT", "DAY_DISCUSSION", "DAY_VOTE", "GAME_OVER", "DAY_HUNTER"};
     for (unsigned i = 0; i < WW_ROLE_COUNT; i++)
         assert(strcmp(ww_role_name((ww_role)i), roles[i]) == 0);
     for (unsigned i = 0; i < WW_PHASE_COUNT; i++)
@@ -251,12 +251,69 @@ static void test_night_names(void)
     for(unsigned i=0;i<=WW_GAME_OFFLINE;i++) assert(ww_game_error((ww_game_result)i)[0]);
 }
 
+static void test_day(void)
+{
+    ww_game g=fixture(1);
+    assert(ww_game_advance_day(NULL)==WW_GAME_INVALID_ARGUMENT);
+    assert(ww_game_advance_day(&g)==WW_GAME_INVALID_PHASE);
+    assert(ww_game_vote(&g,1,2)==WW_GAME_INVALID_PHASE);
+    g.phase=WW_PHASE_DAY_DISCUSSION;
+    assert(ww_game_advance_day(&g)==WW_GAME_OK && g.phase==WW_PHASE_DAY_VOTE);
+    assert(ww_game_vote(&g,99,2)==WW_GAME_INVALID_PLAYER);
+    assert(ww_game_vote(&g,2,2)==WW_GAME_BAD_TARGET);
+    assert(ww_game_vote(&g,2,99)==WW_GAME_BAD_TARGET);
+    g.players[5].alive=0;
+    assert(ww_game_vote(&g,6,1)==WW_GAME_NOT_ALIVE);
+    assert(ww_game_vote(&g,2,6)==WW_GAME_BAD_TARGET);
+    g.players[4].connected=0;
+    assert(ww_game_vote(&g,5,1)==WW_GAME_OFFLINE);
+    assert(ww_game_vote(&g,1,2)==WW_GAME_OK);
+    assert(ww_game_vote(&g,1,3)==WW_GAME_OK);
+    assert(ww_game_vote(&g,2,1)==WW_GAME_OK);
+    assert(ww_game_vote(&g,4,3)==WW_GAME_OK);
+    assert(ww_game_advance_day(&g)==WW_GAME_OK && !g.players[2].alive);
+    assert(g.phase==WW_PHASE_NIGHT && g.round==2);
+    for(unsigned i=0;i<g.count;i++) assert(!g.players[i].day_vote);
+    g.phase=WW_PHASE_DAY_VOTE;
+    assert(ww_game_vote(&g,1,2)==WW_GAME_OK);
+    assert(ww_game_vote(&g,2,1)==WW_GAME_OK);
+    assert(ww_game_advance_day(&g)==WW_GAME_OK && g.players[0].alive && g.players[1].alive);
+    assert(g.round==3);
+    g.phase=WW_PHASE_DAY_VOTE;
+    assert(ww_game_advance_day(&g)==WW_GAME_OK && g.round==4);
+    g.phase=WW_PHASE_DAY_VOTE;
+    assert(ww_game_vote(&g,2,1)==WW_GAME_OK);
+    assert(ww_game_advance_day(&g)==WW_GAME_OK && g.winner==WW_WIN_VILLAGE);
+
+    g=fixture(1);
+    g.phase=WW_PHASE_DAY_VOTE;
+    g.players[1].alive=g.players[2].alive=g.players[4].alive=0;
+    assert(ww_game_vote(&g,1,4)==WW_GAME_OK);
+    assert(ww_game_advance_day(&g)==WW_GAME_OK && g.phase==WW_PHASE_DAY_HUNTER);
+    assert(g.winner==WW_WIN_NONE);
+    S(g,1,WW_SKILL_WOLF,6,WW_GAME_INVALID_PHASE);
+    S(g,4,WW_SKILL_HUNTER,1,WW_GAME_OK);
+    assert(ww_game_advance_day(&g)==WW_GAME_OK && g.winner==WW_WIN_VILLAGE);
+
+    g=fixture(1);
+    g.phase=WW_PHASE_DAY_VOTE;
+    assert(ww_game_vote(&g,1,4)==WW_GAME_OK);
+    assert(ww_game_advance_day(&g)==WW_GAME_OK && g.phase==WW_PHASE_DAY_HUNTER);
+    assert(ww_game_advance_day(&g)==WW_GAME_OK && g.phase==WW_PHASE_NIGHT);
+    assert(g.round==2 && !g.players[3].alive && !g.hunter_id);
+    g.phase=WW_PHASE_DAY_VOTE;
+    g.players[1].alive=g.players[2].alive=0;
+    assert(ww_game_vote(&g,1,6)==WW_GAME_OK);
+    assert(ww_game_advance_day(&g)==WW_GAME_OK && g.winner==WW_WIN_WOLVES);
+}
+
 int main(void)
 {
     test_mode_config();
     test_prepare_roster();
     test_names();
     test_start();
+    test_day();
     test_night();
     test_resolution();
     test_night_names();

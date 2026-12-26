@@ -13,7 +13,7 @@ typedef enum {
 
 typedef enum {
     WW_PHASE_LOBBY, WW_PHASE_NIGHT, WW_PHASE_DAY_DISCUSSION,
-    WW_PHASE_DAY_VOTE, WW_PHASE_GAME_OVER, WW_PHASE_COUNT
+    WW_PHASE_DAY_VOTE, WW_PHASE_GAME_OVER, WW_PHASE_DAY_HUNTER, WW_PHASE_COUNT
 } ww_phase;
 
 typedef enum { WW_NIGHT_ACTIONS, WW_NIGHT_WITCH, WW_NIGHT_HUNTER } ww_night_stage;
@@ -34,7 +34,7 @@ typedef struct {
     int64_t account_id;
     ww_role role;
     int alive, connected;
-    int64_t wolf_target;
+    int64_t wolf_target, day_vote;
 } ww_game_player;
 
 typedef struct {
@@ -71,6 +71,8 @@ ww_game_result ww_game_mark_disconnected(ww_game *game, int64_t account_id);
 ww_game_result ww_game_skill(ww_game *game, int64_t actor, ww_skill skill,
                              int64_t target, ww_role *inspected);
 ww_game_result ww_game_advance_night(ww_game *game);
+ww_game_result ww_game_vote(ww_game *game, int64_t actor, int64_t target);
+ww_game_result ww_game_advance_day(ww_game *game);
 ww_game_result ww_game_begin_night(ww_game *game);
 ww_winner ww_game_check_winner(ww_game *game);
 const char *ww_night_stage_name(ww_night_stage stage);

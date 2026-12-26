@@ -19,7 +19,7 @@
 Server trộn và chia vai ngẫu nhiên. Mỗi người chỉ được nhận vai của mình; Sói biết danh sách đồng đội. Không broadcast vai trò bí mật, hành động đêm hay kết quả Tiên tri cho người ngoài phe/đối tượng tương ứng.
 
 ## Máy trạng thái
-LOBBY → NIGHT → DAY_DISCUSSION → DAY_VOTE → NIGHT (lặp) hoặc GAME_OVER.
+LOBBY → NIGHT → DAY_DISCUSSION → DAY_VOTE → [DAY_HUNTER nếu cần] → NIGHT (lặp) hoặc GAME_OVER.
 
 ### NIGHT
 - Sói sống bỏ phiếu chọn một người còn sống bên ngoài phe Sói. Mục tiêu duy nhất có số phiếu cao nhất bị tấn công; hòa hoặc không có phiếu hợp lệ thì không tấn công.
@@ -42,11 +42,11 @@ LOBBY → NIGHT → DAY_DISCUSSION → DAY_VOTE → NIGHT (lặp) hoặc GAME_OV
 ## Điều kiện kết thúc
 - Dân làng thắng khi không còn Sói sống.
 - Sói thắng khi số Sói sống lớn hơn hoặc bằng số người sống thuộc phe Dân.
-- Kết quả chỉ do server quyết định và phát cho các thành viên phòng.
-- Sau GAME_OVER mới công khai đầy đủ vai trò và lưu kết quả.
+- Server quyết định kết quả. Thành viên lấy kết quả bằng RESULT.
+- Sau GAME_OVER mới công khai đầy đủ vai trò bằng REVEAL. Lưu lịch sử là mốc sau.
 
 ## Đồng hồ
-Night mặc định gồm 30s hành động, 15s Phù thủy, thêm 15s nếu Thợ săn có lượt. Discussion 90s và Vote 30s là dự kiến cho mốc ban ngày. WW_DEMO_FAST=1 dùng thời gian 2,5/2/2s cho kiểm thử tự động. Hạn và chuyển pha do server kiểm soát, không phụ thuộc đồng hồ của trình duyệt.
+Night mặc định gồm 30s hành động, 15s Phù thủy, thêm 15s nếu Thợ săn có lượt. Discussion 90s, Vote 30s, DAY_HUNTER 15s khi cần. WW_DEMO_FAST=1 dùng thời gian 2,5/2/2s cho kiểm thử tự động. Hạn và chuyển pha do server kiểm soát, không phụ thuộc đồng hồ của trình duyệt.
 
 ## Kiểm thử bắt buộc khi viết engine
 - Phân vai đúng số lượng cho 6–12 người.
@@ -55,4 +55,4 @@ Night mặc định gồm 30s hành động, 15s Phù thủy, thêm 15s nếu Th
 - Kiểm tra chiến thắng sau đêm và ngày, không lộ dữ liệu bí mật.
 - Hai phòng đồng thời không trộn lẫn tài khoản, phiếu hoặc sự kiện.
 
-Phù thủy và Thợ săn đã có kỹ năng ban đêm. Phù thủy có thể dùng cả bình cứu và bình độc trong cùng một đêm, mỗi bình chỉ dùng một lần mỗi trận. Thợ săn bị độc không được bắn; khi bị treo cổ sẽ được xử lý trong mốc ban ngày. Xếp hạng, reconnect và bot là mở rộng.
+Phù thủy và Thợ săn đã có kỹ năng ban đêm. Phù thủy có thể dùng cả bình cứu và bình độc trong cùng một đêm, mỗi bình chỉ dùng một lần mỗi trận. Thợ săn bị độc không được bắn; khi bị treo cổ và còn kết nối được bắn trước lúc xác định phe thắng. Xếp hạng, reconnect và bot là mở rộng.

@@ -63,7 +63,22 @@ timer và chuyển pha. Các vai có per-role skill được bổ sung ở mốc
   không có hành động mới từ phiên offline. Hết giờ bỏ qua người không
   hành động. Không có reconnect.
 - Khi còn 0 Sói, Dân thắng; khi số Sói >= số Dân còn sống, Sói thắng.
-  Nếu chưa thắng/thua, dừng tại DAY_DISCUSSION trong mốc này. M4.4 sẽ
-  bổ sung chat, vote, vòng lặp ngày/đêm và kết quả chi tiết.
+  Nếu chưa thắng/thua, trận chuyển sang DAY_DISCUSSION.
 
 Tham khảo lệnh và phản hồi trong PROTOCOL.md.
+
+## M4.4 – Thảo luận, bỏ phiếu và chơi lại
+
+- Server giữ đồng hồ từng phòng. Hết 90 giây thảo luận, người còn sống
+  có 30 giây bỏ phiếu. Mỗi tài khoản giữ một lựa chọn và được đổi trước hạn.
+  Hòa phiếu cao nhất hoặc không có phiếu thì không ai bị loại.
+- Thợ săn còn kết nối bị treo cổ được bắn trong 15 giây ở DAY_HUNTER.
+  Hết giờ không chọn thì bỏ lượt. Sau đó server kiểm tra kết quả.
+- Nếu chưa có phe thắng, server xóa phiếu và hành động của vòng cũ,
+  tăng số vòng và chuyển sang NIGHT. Bình đã dùng và mục tiêu bảo vệ
+  đêm trước được giữ đúng theo luật.
+- Mỗi phòng lưu hai hàng đợi chat riêng. Client chủ động đọc tin nhắn.
+  Kết quả và vai chỉ được công bố đầy đủ ở GAME_OVER. Chủ phòng có thể
+  dùng REMATCH để quay lại lobby với những người còn kết nối.
+- Chưa lưu lịch sử trận vào SQLite. Dữ liệu trận và chat chỉ tồn tại
+  đến khi phòng bị giải phóng, REMATCH hoặc tắt server.

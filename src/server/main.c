@@ -281,6 +281,8 @@ int main(int argc, char **argv)
         lobby.actions_ms=2500;
         lobby.witch_ms=2000;
         lobby.hunter_ms=2000;
+        lobby.discussion_ms=2000;
+        lobby.vote_ms=2000;
     }
 
     /* Static allocation: approximately 4 MiB, not on the call stack. */

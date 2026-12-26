@@ -5,6 +5,17 @@
 #include "protocol.h"
 #define WW_ROOM_MAX 16
 #define WW_ROOM_PLAYERS 12
+#define WW_CHAT_SIZE 32
+#define WW_CHAT_BYTES 240
+typedef struct {
+    int64_t sender;
+    unsigned round;
+    char text[WW_CHAT_BYTES+1];
+} ww_message;
+typedef struct {
+    uint64_t count;
+    ww_message entries[WW_CHAT_SIZE];
+} ww_chat;
 typedef struct {
     unsigned id, mode, count;
     size_t slots[WW_ROOM_PLAYERS];
@@ -12,11 +23,13 @@ typedef struct {
     int64_t member_ids[WW_ROOM_PLAYERS];
     ww_game game;
     uint64_t deadline_ms;
+    ww_chat public_chat, wolf_chat;
+    char names[WW_ROOM_PLAYERS][WW_USERNAME_MAX+1];
 } ww_room;
 typedef struct {
     ww_room rooms[WW_ROOM_MAX];
     unsigned next_id;
-    uint64_t now_ms, actions_ms, witch_ms, hunter_ms;
+    uint64_t now_ms, actions_ms, witch_ms, hunter_ms, discussion_ms, vote_ms;
 } ww_lobby;
 void ww_lobby_init(ww_lobby *l);
 void ww_lobby_tick(ww_lobby *l, uint64_t now_ms);

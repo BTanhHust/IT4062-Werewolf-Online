@@ -4,7 +4,13 @@ Project cuối kỳ môn Thực hành Lập trình mạng (IT4062), nhóm 17.
 
 Mục tiêu: xây dựng trò chơi Ma Sói trực tuyến nhiều người chơi theo mô hình client–server, sử dụng TCP socket tự định nghĩa và server C chạy trên Linux/WSL2.
 
-> Trạng thái M4.3: Có TCP, CLI, tài khoản, phiên, lobby, phân vai, kỹ năng ban đêm, timer đêm và kiểm tra thắng thua sau đêm. Chu kỳ ban ngày, gateway và web chưa hoàn thành.
+> M4.4 đã chạy được một ván qua TCP, gồm phân vai, kỹ năng, chat, biểu quyết, tính kết quả và chơi lại. Gateway, web, lưu lịch sử trận và load test vẫn đang chờ triển khai.
+
+Để chạy riêng kịch bản 6 client tự chơi hai vòng sau khi biên dịch, dùng
+`python3 tests/integration/test_room.py RoomTests.test_day_cycle_and_rematch`.
+Kịch bản khởi động server riêng với cơ sở dữ liệu tạm, kiểm tra hòa phiếu,
+Thợ săn bắn Sói, phe Dân thắng và chủ phòng cho chơi lại. Xem lệnh TCP
+trong [PROTOCOL.md](docs/PROTOCOL.md).
 
 ## Kiến trúc dự kiến
 
