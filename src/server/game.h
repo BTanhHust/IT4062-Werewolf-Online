@@ -41,6 +41,9 @@ typedef struct {
     unsigned room_id, mode, count, round;
     ww_phase phase;
     ww_winner winner;
+    /* Last closed day ballot, independent of per-turn actions. */
+    unsigned ballot_round, ballot_counts[WW_GAME_MAX_PLAYERS];
+    int64_t ballot_out;
     ww_night_stage night_stage;
     int64_t attack_target, guard_target, last_guard_target, seer_target;
     int64_t poison_target, hunter_id, hunter_target;
@@ -66,6 +69,8 @@ ww_game_result ww_game_prepare(ww_game *game, unsigned room_id, unsigned mode,
 /* RNG returns 0 on success and a number in [0, limit); NULL uses OpenSSL. */
 typedef int (*ww_game_rng)(void *ctx, unsigned limit, unsigned *out);
 ww_game_result ww_game_start(ww_game *game, ww_game_rng rng, void *ctx);
+/* Optional fixed seat zero, exclusively for a private practice match. */
+ww_game_result ww_game_start_practice(ww_game *game, ww_role role);
 ww_game_result ww_game_mark_disconnected(ww_game *game, int64_t account_id);
 /* All target IDs are account IDs. A seer result is returned privately via inspected. */
 ww_game_result ww_game_skill(ww_game *game, int64_t actor, ww_skill skill,

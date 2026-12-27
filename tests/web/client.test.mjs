@@ -67,3 +67,39 @@ test('ordered replies, errors, byte budget and pending disconnect',async t=>{
   assert.equal(closed,true);
   await assert.rejects(link.command('PING'),/DISCONNECTED/);
 });
+
+import {parseBallot,voteReport,seerReport,stepAction,targetable} from '../../web/assets/js/play.js';
+
+test('seer action, private result, stage change and next night',()=>{
+  assert.equal(stepAction('NIGHT','ACTIONS','SEER',true,true,false),'SEER_CHECK');
+  assert.equal(stepAction('NIGHT','ACTIONS','SEER',true,true,true),'');
+  assert.equal(stepAction('NIGHT','WITCH','SEER',true,true,false),'');
+  assert.equal(seerReport('Lan',1,'OK SEER WOLF'),'Đêm 1 · Lan là Sói.');
+  assert.equal(seerReport('Anh',2,'OK SEER VILLAGE'),'Đêm 2 · Anh không phải Sói.');
+  assert.throws(()=>seerReport('Lan',2,'ERR NOT_ALIVE'));
+});
+test('discussion, ballot and night permissions',()=>{
+  assert.equal(stepAction('DAY_DISCUSSION','DAY_DISCUSSION','SEER',true,true,false),'SUSPECT');
+  assert.equal(stepAction('DAY_DISCUSSION','DAY_DISCUSSION','SEER',true,false,false),'');
+  assert.equal(stepAction('DAY_VOTE','DAY_VOTE','SEER',true,true,false),'VOTE');
+  assert.equal(stepAction('DAY_VOTE','DAY_VOTE','WOLF',false,true,false),'');
+  assert.equal(stepAction('NIGHT','WITCH','WITCH',true,true,false,['9','1','0']),'');
+  assert.equal(stepAction('NIGHT','WITCH','WITCH',true,true,false,['0','0','1']),'WITCH_POISON');
+  const g={action:'GUARD_TARGET',guard:'2',guardRound:1,me:'1',team:[],round:'2'};
+  assert.equal(targetable(g,{id:'2',alive:true}),false);
+  assert.ok(targetable({...g,round:'3'},{id:'2',alive:true}));
+  assert.ok(targetable(g,{id:'1',alive:true}));
+});
+test('public summary separates live progress from the last closed vote',()=>{
+  const names=roster('OK ROSTER 1:Alice 9007199254740993:An.bot');
+  const open=parseBallot('OK BALLOT 5 6 9007199254740993 0 0');
+  assert.equal(open.mine,'9007199254740993');
+  assert.equal(open.cast,5);
+  assert.equal(open.eligible,6);
+  assert.equal(voteReport(open,names),'');
+  assert.match(voteReport(parseBallot('OK BALLOT 0 0 0 1 0'),names),/Không có phiếu/);
+  assert.match(voteReport(parseBallot('OK BALLOT 0 0 0 2 0 1:2 9007199254740993:2'),names),/Hòa phiếu/);
+  const report=voteReport(parseBallot('OK BALLOT 3 4 1 3 9007199254740993 1:1 9007199254740993:3'),names);
+  assert.match(report,/Ngày 3 — An.bot bị loại/);
+  assert.match(report,/An.bot · 3 phiếu.*Alice · 1 phiếu/);
+});

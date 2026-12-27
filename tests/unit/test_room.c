@@ -30,12 +30,21 @@ static void test_solo(void) {
     CHECK(3,"ROOM_JOIN 1","ERR ROOM_NOT_FOUND");
     CHECK(3,"ROOM_CREATE 1","OK ROOM 2");
     CHECK(3,"SOLO_NEXT 1-ACTIONS","ERR SOLO_ONLY");
+    CHECK(3,"SOLO_CLOCK MANUAL","ERR SOLO_ONLY");
+    CHECK(3,"SOLO_ROLE WOLF","ERR SOLO_ONLY");
+    CHECK(7,"SOLO_ROLE MAGE","ERR INVALID_ARGUMENTS");
+    CHECK(7,"SOLO_ROLE SEER","OK ROLE_SET");
+    CHECK(7,"SOLO_CLOCK 1","ERR INVALID_ARGUMENTS");
+    CHECK(7,"SOLO_CLOCK AUTO","OK CLOCK_SET");
+    CHECK(7,"BALLOT","ERR GAME_NOT_STARTED");
     CHECK(7,"ROOM_LIST","OK ROOMS 2:1:1");
     CHECK(7,"START","OK GAME_STARTED");
     ww_room *r=&l.rooms[0];
     ww_game *g=&r->game;
     assert(g->count==6 && r->count==1 && g->players[1].account_id!=a.id);
     CHECK(7,"SOLO_NEXT 1-WITCH","ERR WRONG_STAGE");
+    CHECK(7,"ROLE","OK ROLE SEER");
+    CHECK(7,"SOLO_ROLE GUARD","ERR GAME_IN_PROGRESS");
     CHECK(7,"NIGHT_INFO","OK NIGHT_INFO ACTIONS 20000");
     ww_lobby_tick(&l,20000);
     CHECK(7,"SOLO_NEXT 1-ACTIONS","ERR WRONG_STAGE");
@@ -47,6 +56,7 @@ static void test_solo(void) {
     CHECK(7,"SOLO 3","OK ROOM 3");
     CHECK(7,"START","OK GAME_STARTED");
     assert(g->count==10);
+    CHECK(7,"SOLO_CLOCK MANUAL","ERR GAME_IN_PROGRESS");
     CHECK(7,"ROOM_LEAVE","OK LEFT_ROOM");
     CHECK(7,"SOLO 1","OK ROOM 4");
     CHECK(7,"ROOM_MODE 2","OK MODE_CHANGED");
@@ -63,7 +73,12 @@ static void test_solo(void) {
 
     /* Bot seats 1 through 5 are Wolf, Seer, Witch, Hunter and Guard. */
     CHECK(7,"SOLO 1","OK ROOM 5");
+    CHECK(7,"SOLO_CLOCK MANUAL","OK CLOCK_SET");
     CHECK(7,"START","OK GAME_STARTED");
+    ww_lobby_tick(&l,600000);
+    CHECK(7,"NIGHT_INFO","OK NIGHT_INFO ACTIONS 0");
+    CHECK(7,"TIMER","OK TIMER NIGHT 0");
+    CHECK(7,"BALLOT","OK BALLOT 0 0 0 0 0");
     assert(ww_game_prepare(g,r->id,1,r->member_ids,6)==WW_GAME_OK);
     g->phase=WW_PHASE_NIGHT;
     g->round=1;
@@ -87,6 +102,8 @@ static void test_solo(void) {
     CHECK(7,"CHAT @An.bot","OK SENT 4");
     CHECK(7,"CHAT @An.bot","OK SENT 5");
     CHECK(7,"SOLO_NEXT 1-DAY_DISCUSSION","OK ADVANCED");
+    ww_lobby_tick(&l,1200000);
+    CHECK(7,"BALLOT","OK BALLOT 5 6 0 0 0");
     assert(g->players[2].day_vote==r->member_ids[1]);
     assert(!g->players[0].day_vote);
     int total=0;
@@ -99,6 +116,7 @@ static void test_solo(void) {
     for (unsigned i=0;i<6;i++) g->players[i].day_vote=0;
     CHECK(7,"SOLO_NEXT 1-DAY_VOTE","OK ADVANCED");
     assert(g->round==2 && g->guard_target!=guarded && g->guard_target);
+    CHECK(7,"BALLOT","OK BALLOT 0 0 0 1 0");
     g->round=3;
     CHECK(7,"SOLO_NEXT 3-ACTIONS","OK ADVANCED");
     assert(g->poison_target && g->poison_target!=g->attack_target && !g->heal_selected);
@@ -236,17 +254,29 @@ int main(void) {
     T(0,"VOTE 2","ERR WRONG_PHASE");
     ww_lobby_tick(&l,195000);
     T(0,"TIMER","OK TIMER DAY_VOTE 30000");
+    T(0,"BALLOT","OK BALLOT 0 5 0 0 0");
+    T(0,"VOTE 2","OK VOTED");
+    T(0,"BALLOT","OK BALLOT 1 5 2 0 0");
+    T(1,"BALLOT","OK BALLOT 1 5 0 0 0");
     T(0,"VOTE 4","OK VOTED");
+    T(0,"BALLOT","OK BALLOT 1 5 4 0 0");
     T(0,"VOTE 0","ERR INVALID_ARGUMENTS");
     T(1,"VOTE 1","OK VOTED");
     T(2,"VOTE 4","OK VOTED");
     T(4,"VOTE 10","ERR INVALID_TARGET");
     ww_lobby_tick(&l,225000);
     T(0,"TIMER","OK TIMER DAY_HUNTER 15000");
+    T(1,"BALLOT","OK BALLOT 0 0 0 1 4 1:1 4:2");
+    T(6,"BALLOT","OK BALLOT 0 0 0 1 0");
     T(3,"HUNTER_SHOT 1","OK SKILL_ACCEPTED");
     ww_lobby_tick(&l,240000);
     T(1,"RESULT","OK RESULT VILLAGE");
     T(6,"RESULT","OK RESULT NONE");
+    T(0,"BALLOT","OK BALLOT 0 0 0 1 4 1:1 4:2");
+    T(0,"REMATCH","OK LOBBY");
+    for(size_t i=0;i<6;i++) T(i,"READY","OK READY");
+    T(0,"START","OK GAME_STARTED");
+    T(0,"BALLOT","OK BALLOT 0 0 0 0 0");
     T(6,"TIMER","OK TIMER NIGHT 15000");
     puts("test_room passed"); return 0;
 }

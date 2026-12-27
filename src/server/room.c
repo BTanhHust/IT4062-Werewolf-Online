@@ -45,7 +45,7 @@ void ww_lobby_tick(ww_lobby *l,uint64_t now_ms) {
     l->now_ms=now_ms;
     for (unsigned i=0;i<WW_ROOM_MAX;i++) {
         ww_room *r=&l->rooms[i];
-        if (r->count && r->deadline_ms && now_ms >= r->deadline_ms) advance(l,r);
+        if (r->count && !r->manual_clock && r->deadline_ms && now_ms >= r->deadline_ms) advance(l,r);
     }
 }
 static int64_t account_number(const char *s) {
@@ -93,7 +93,7 @@ static unsigned minimum(unsigned mode) { return mode==1?6:mode==2?8:10; }
 static unsigned seats(const ww_room *r) { return r->solo ? minimum(r->mode) : r->count; }
 /* The order here matches the additional commands after the eight skills. */
 enum { CMD_VOTE = 13 + WW_SKILL_COUNT, CMD_CHAT, CMD_CHAT_READ,
-       CMD_WOLF_CHAT, CMD_WOLF_READ, CMD_TIMER, CMD_ROSTER, CMD_REVEAL, CMD_REMATCH, CMD_SOLO, CMD_NEXT };
+       CMD_WOLF_CHAT, CMD_WOLF_READ, CMD_TIMER, CMD_ROSTER, CMD_REVEAL, CMD_REMATCH, CMD_SOLO, CMD_NEXT, CMD_CLOCK, CMD_BALLOT, CMD_PRACTICE };
 
 static const char *chat_command(ww_room *r, const ww_game_player *player,
                                 unsigned cmd, const char *arg, char *out)
@@ -135,13 +135,40 @@ void ww_room_bot_chat(ww_room *r, unsigned seat, int pack, const char *text)
     chat_command(r, &r->game.players[seat], pack ? CMD_WOLF_CHAT : CMD_CHAT, text, reply);
 }
 
+/* Never include other voters' choices or open ballot totals per target.
+ * The aggregate snapshot comes from the same count that decides elimination. */
+static void ballot_reply(const ww_game *g, int me, char *out)
+{
+    unsigned cast = 0, eligible = 0;
+    int64_t mine = 0;
+    if (g->phase == WW_PHASE_DAY_VOTE) {
+        for (unsigned i=0; i<g->count; ++i) {
+            if (!g->players[i].alive) continue;
+            ++eligible;
+            if (g->players[i].day_vote) ++cast;
+        }
+        mine = g->players[me].day_vote;
+    }
+    snprintf(out, WW_RESPONSE_CAP, "OK BALLOT %u %u %" PRId64 " %u %" PRId64,
+             cast, eligible, mine, g->ballot_round, g->ballot_out);
+    for (unsigned i=0; i<g->count; ++i) {
+        if (!g->ballot_counts[i]) continue;
+        size_t k = strlen(out);
+        snprintf(out+k, WW_RESPONSE_CAP-k, " %" PRId64 ":%u",
+                 g->players[i].account_id, g->ballot_counts[i]);
+    }
+    strcat(out, "\n");
+}
+
 static void match_command(ww_lobby *l, ww_room *r, unsigned member, int64_t actor,
                           unsigned cmd, const char *arg, char *out)
 {
     ww_game *g = &r->game;
     int i = ww_game_find_player(g, actor);
     if (i < 0) { strcpy(out, "ERR NOT_IN_GAME\n"); return; }
-    if (cmd == CMD_VOTE) {
+    if (cmd == CMD_BALLOT) {
+        ballot_reply(g,i,out);
+    } else if (cmd == CMD_VOTE) {
         ww_game_result result = ww_game_vote(g, actor, account_number(arg));
         if (result == WW_GAME_OK) strcpy(out, "OK VOTED\n");
         else snprintf(out, WW_RESPONSE_CAP, "ERR %s\n", ww_game_error(result));
@@ -149,7 +176,7 @@ static void match_command(ww_lobby *l, ww_room *r, unsigned member, int64_t acto
         const char *error = chat_command(r, &g->players[i], cmd, arg, out);
         if (error) snprintf(out, WW_RESPONSE_CAP, "ERR %s\n", error);
     } else if (cmd == CMD_TIMER) {
-        uint64_t ms = r->deadline_ms > l->now_ms ? r->deadline_ms - l->now_ms : 0;
+        uint64_t ms = !r->manual_clock && r->deadline_ms > l->now_ms ? r->deadline_ms - l->now_ms : 0;
         snprintf(out, WW_RESPONSE_CAP, "OK TIMER %s %" PRIu64 "\n", ww_phase_name(g->phase), ms);
     } else if (cmd == CMD_ROSTER || cmd == CMD_REVEAL) {
         if (cmd == CMD_REVEAL && g->phase != WW_PHASE_GAME_OVER) {
@@ -182,8 +209,8 @@ int ww_room_command(ww_lobby *l,const ww_sessions *s,size_t slot,
     const char *words[]={"ROOM_CREATE","ROOM_LIST","ROOM_JOIN","ROOM_LEAVE","ROOM_INFO","ROOM_MODE","READY","UNREADY","START","ROLE","STATE","NIGHT_INFO","RESULT",
         "WOLF_TARGET","SEER_CHECK","GUARD_TARGET","WITCH_SAVE","WITCH_POISON",
         "HUNTER_SHOT","WITCH_INFO","WOLF_TEAM","VOTE","CHAT","CHAT_READ",
-        "WOLF_CHAT","WOLF_READ","TIMER","ROSTER","REVEAL","REMATCH","SOLO","SOLO_NEXT"};
-    _Static_assert(sizeof words/sizeof words[0] == CMD_NEXT+1, "command order");
+        "WOLF_CHAT","WOLF_READ","TIMER","ROSTER","REVEAL","REMATCH","SOLO","SOLO_NEXT","SOLO_CLOCK","BALLOT","SOLO_ROLE"};
+    _Static_assert(sizeof words/sizeof words[0] == CMD_PRACTICE+1, "command order");
     unsigned cmd=0,j=0; const char *arg=strchr(line,' ');
     size_t len=arg?(size_t)(arg-line):strlen(line);
     for (;cmd<sizeof words/sizeof words[0];cmd++) if (strlen(words[cmd])==len&&!memcmp(line,words[cmd],len)) break;
@@ -195,7 +222,9 @@ int ww_room_command(ww_lobby *l,const ww_sessions *s,size_t slot,
     if (cmd==0||cmd==2||cmd==5||cmd==CMD_SOLO) { if (!n) REPLY("ERR INVALID_ARGUMENTS"); }
     else if (cmd==13||cmd==14||cmd==15||cmd==17||cmd==18||cmd==CMD_VOTE) {
         if (!account_number(arg?arg+1:NULL)) REPLY("ERR INVALID_ARGUMENTS");
-    } else if (cmd==CMD_NEXT) {
+    } else if (cmd==CMD_CLOCK) {
+        if (!arg || (strcmp(arg+1,"MANUAL") && strcmp(arg+1,"AUTO"))) REPLY("ERR INVALID_ARGUMENTS");
+    } else if (cmd==CMD_NEXT || cmd==CMD_PRACTICE) {
         if (!arg || !arg[1]) REPLY("ERR INVALID_ARGUMENTS");
     } else if (arg && !(cmd>=CMD_CHAT && cmd<=CMD_WOLF_READ)) REPLY("ERR INVALID_ARGUMENTS");
     ww_room *r=find_member(l,slot,&j);
@@ -225,6 +254,23 @@ int ww_room_command(ww_lobby *l,const ww_sessions *s,size_t slot,
         snprintf(response,WW_RESPONSE_CAP,"OK ROOM %u\n",r->id); return 1;
     }
     if(!r) REPLY("ERR NOT_IN_ROOM");
+    if(cmd==CMD_PRACTICE) {
+        if(!r->solo) REPLY("ERR SOLO_ONLY");
+        if(r->game.phase!=WW_PHASE_LOBBY) REPLY("ERR GAME_IN_PROGRESS");
+        for(unsigned role=WW_ROLE_NONE;role<WW_ROLE_COUNT;role++) {
+            if(!strcmp(arg+1,ww_role_name((ww_role)role))) {
+                r->practice_role=(ww_role)role;
+                REPLY("OK ROLE_SET");
+            }
+        }
+        REPLY("ERR INVALID_ARGUMENTS");
+    }
+    if(cmd==CMD_CLOCK) {
+        if(!r->solo) REPLY("ERR SOLO_ONLY");
+        if(r->game.phase!=WW_PHASE_LOBBY) REPLY("ERR GAME_IN_PROGRESS");
+        r->manual_clock=!strcmp(arg+1,"MANUAL");
+        REPLY("OK CLOCK_SET");
+    }
     if(cmd==CMD_NEXT) {
         if(!r->solo) REPLY("ERR SOLO_ONLY");
         if(!r->deadline_ms) REPLY("ERR WRONG_PHASE");
@@ -279,7 +325,7 @@ int ww_room_command(ww_lobby *l,const ww_sessions *s,size_t slot,
         }
         if(cmd==11) {
             if(r->game.phase!=WW_PHASE_NIGHT) REPLY("ERR WRONG_PHASE");
-            uint64_t remaining=r->deadline_ms>l->now_ms?r->deadline_ms-l->now_ms:0;
+            uint64_t remaining=!r->manual_clock && r->deadline_ms>l->now_ms?r->deadline_ms-l->now_ms:0;
             snprintf(response,WW_RESPONSE_CAP,"OK NIGHT_INFO %s %" PRIu64 "\n",
                      ww_night_stage_name(r->game.night_stage),remaining);
             return 1;
@@ -341,7 +387,8 @@ int ww_room_command(ww_lobby *l,const ww_sessions *s,size_t slot,
             strcpy(r->names[i],ww_bot_name(i));
         }
         if(ww_game_prepare(&candidate,r->id,r->mode,r->member_ids,seats(r))!=WW_GAME_OK ||
-           ww_game_start(&candidate,NULL,NULL)!=WW_GAME_OK) REPLY("ERR GAME_START_FAILED");
+           (r->solo ? ww_game_start_practice(&candidate,r->practice_role) :
+                      ww_game_start(&candidate,NULL,NULL))!=WW_GAME_OK) REPLY("ERR GAME_START_FAILED");
         for(unsigned i=0;i<r->count;i++) {
             const ww_account *a=ww_session_current(s,r->slots[i]);
             if(!a || a->id!=r->member_ids[i]) REPLY("ERR GAME_START_FAILED");

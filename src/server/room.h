@@ -18,7 +18,8 @@ typedef struct {
 } ww_chat;
 typedef struct {
     unsigned id, mode, count; /* count tracks real TCP sessions only */
-    int solo;
+    int solo, manual_clock;
+    ww_role practice_role;
     struct {
         uint32_t seed;
         ww_role checked[WW_ROOM_PLAYERS]; /* private to the one bot Seer */

@@ -125,7 +125,7 @@ const modeLimits = [null,[6,8],[8,12],[10,12]];
 const modes = [1,2,3].map(m => `<option value="${m}">${m} Sói · ${modeLimits[m].join('–')} người</option>`).join('');
 const escape = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;')
   .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-let roomId, host, pendingRefresh, solo=false;
+let roomId, host, pendingRefresh, solo=false, manual=true;
 const soloModes=[1,2,3].map(m=>`<option value="${m}">${m} Sói · Bạn + ${modeLimits[m][0]-1} bot</option>`).join('');
 async function refresh() {
   if (!poll || busy || pendingRefresh || !connected) return;
@@ -204,20 +204,37 @@ async function waiting() {
     <div class="row heading"><h2>${solo?'Phòng tập':'Phòng'} #${roomId}</h2><button class="push" id="leave">Rời phòng</button></div>
     <div class="columns"><section class="panel"><h3 id="count">Người chơi</h3><div id="players"></div></section>
       <aside class="panel stack"><label>Chế độ<select id="mode">${solo?soloModes:modes}</select></label>
+        <label ${solo?'':'hidden'}>Vai của bạn<select id="practice"><option value="NONE">Ngẫu nhiên</option>
+          ${Object.entries(roles).map(([code,[name]])=>`<option value="${code}">${name}</option>`).join('')}
+        </select></label>
+        <label class="pace" ${solo?'':'hidden'}><input type="checkbox" id="manual" ${manual?'checked':''}> Chuyển lượt thủ công</label>
         <p id="hint"></p><button class="primary" id="ready" disabled>Sẵn sàng</button>
         <button id="start" hidden>Bắt đầu ván</button></aside></div>`;
   $('#leave').onclick=leave;
   const act = cmd => run(async () => {
-    try { await send(cmd); }
+    try {
+      if(solo && cmd==='START') {
+        manual=$('#manual').checked;
+        await send('SOLO_ROLE '+($('#practice').value || 'NONE'));
+        await send('SOLO_CLOCK '+(manual?'MANUAL':'AUTO'));
+      }
+      await send(cmd);
+    }
     finally { if (poll===roomInfo) await roomInfo(); }
   });
   $('#ready').hidden=solo;
+  $('#manual').onchange=()=>{manual=$('#manual').checked; updatePace();};
   if(solo) $('#start').className='primary';
   $('#ready').onclick=() => act($('#ready').dataset.action);
   $('#start').onclick=() => act('START');
   $('#mode').onchange=() => act('ROOM_MODE '+$('#mode').value);
   poll=roomInfo;
   await roomInfo();
+}
+function updatePace(){
+  $('#hint').textContent=manual?
+    'Ván chờ bạn ở từng bước. Sau khi hành động, bấm nút chuyển sang bước tiếp theo.':
+    'Hết giờ, ván tự chuyển bước. Bạn cũng có thể chuyển sớm.';
 }
 async function roomInfo() {
   const info=(await send('ROOM_INFO')).split(' ');
@@ -238,7 +255,8 @@ async function roomInfo() {
   $('#ready').textContent=ready?'Hủy sẵn sàng':'Sẵn sàng';
   $('#start').hidden=!host;
   $('#start').disabled=people.length<min || !allReady;
-  $('#hint').textContent=solo?'Các bot đã sẵn sàng. Bạn có thể chuyển lượt sớm trong ván.':people.length<min?`Cần thêm ${min-people.length} người để bắt đầu.`:
+  if(solo) updatePace();
+  else $('#hint').textContent=people.length<min?`Cần thêm ${min-people.length} người để bắt đầu.`:
     !allReady?'Tất cả người chơi cần sẵn sàng.':host?'Có thể bắt đầu ván.':'Chờ chủ phòng bắt đầu.';
   try {
     const state=await send('STATE');
@@ -246,9 +264,9 @@ async function roomInfo() {
   } catch(e) {if(e.message!=='GAME_NOT_STARTED') throw e;}
 }
 
-import {roster,parseState,skillFor,canPick,parseChat} from './play.js';
+import {roster,parseState,parseChat,parseBallot,voteReport,seerReport,targetable,stepAction} from './play.js?v=71';
 Object.assign(errors,{
-  UNKNOWN_COMMAND:'Hãy biên dịch và khởi động lại server C với bản M7.',
+  UNKNOWN_COMMAND:'Hãy biên dịch và khởi động lại server C với bản M7.1.',
   SOLO_ONLY:'Chỉ dùng được trong phòng tập.',
   WRONG_PHASE:'Đã chuyển giai đoạn.', WRONG_STAGE:'Đã hết lượt hành động.',
   WRONG_ROLE:'Vai của bạn không thể thực hiện hành động này.',
@@ -268,87 +286,110 @@ async function startGame(state) {
   const team=role==='WOLF' && mine.alive && mine.online?(await send('WOLF_TEAM')).split(' ').slice(2):[];
   if(poll!==roomInfo) return;
   game={names,me,role,team,channel:'public',cursor:{public:'0',wolves:'0'},lines:{public:[],wolves:[]},
-    selected:'',key:'',intel:[],action:'',phase:'',guard:'',guardRound:0};
+    selected:'',key:'',intel:[],action:'',phase:'',guard:'',guardRound:0,
+    done:'',receipt:'',saved:false,visible:solo,ballot:null};
   screen.innerHTML=`<div class="row heading"><h3>${solo?'Phòng tập':'Phòng'} #${roomId}</h3><span class="username push">${escape(user)}</span>
-    <button id="nextStep" hidden>Chuyển lượt →</button><button id="leave">Rời phòng</button></div>
+    <button id="leave">Rời phòng</button></div>
     <div class="tabletop">
       <section class="panel identity">
         <button id="flip" aria-pressed="false" aria-label="Hiện hoặc ẩn vai của bạn"><i class="cardback"></i></button>
-        <div><h3 id="myrole">Vai bí mật</h3><p id="power">Chạm vào thẻ để xem vai.</p><p id="intel"></p></div>
+        <div class="roleDetail"><h3 id="myrole">Vai bí mật</h3><p id="power">Chạm vào thẻ để xem vai.</p><p id="intel"></p></div>
       </section>
       <section class="arena">
+        <section class="actions panel" aria-label="Hành động trong lượt">
+          <div class="actionTitle"><strong id="stepLabel"></strong><span id="timing"></span></div>
+          <p id="prompt"></p>
+          <div class="row controls">
+            <select id="target" aria-label="Chọn mục tiêu" hidden></select>
+            <button class="primary" id="act" hidden></button><button id="heal" hidden></button>
+          </div>
+          <div id="voteStatus" role="status" hidden></div>
+          <div id="receipt" role="status"></div>
+          <button id="nextStep" hidden>Chuyển lượt →</button>
+        </section>
         <div class="ring"><div class="dial"><span id="round"></span><h3 id="phase"></h3><b id="time"></b></div><div id="seats"></div></div>
-        <div class="actions panel"><p id="prompt"></p><div class="row"><button id="heal" hidden></button><button class="primary" id="act" hidden></button></div><span id="receipt" role="status"></span></div>
       </section>
       <section class="panel chat"><div class="row"><button id="public">Dân làng</button><button id="wolves" hidden>Bầy Sói</button></div>
+        <div id="tally" role="status" hidden></div>
         <div id="log" role="log" aria-live="polite"></div>
         <form id="chat"><input aria-label="Tin nhắn" placeholder="Viết tin nhắn" autocomplete="off" maxlength="240" disabled><button disabled>Gửi</button></form>
       </section>
     </div>`;
   $('#leave').onclick=()=>{if(confirm('Rời phòng sẽ mất quyền quay lại ván này. Rời phòng?')) leave();};
   $('#nextStep').onclick=()=>{
-    const key=game.key;
-    if(!solo || !key) return;
-    if(game.selected && !confirm('Bạn chưa xác nhận mục tiêu. Vẫn chuyển lượt?')) return;
-    run(async()=>{
-      if(poll!==play || key!==game.key) return;
-      $('#nextStep').disabled=true;
+    const g=game, key=g.key;
+    if(!solo || !key || busy) return;
+    const skipping=g.selected || (!g.done && g.action && g.action!=='SUSPECT' && !g.healedNow);
+    if(skipping){
+      const what=g.selected?'Mục tiêu đang chọn chưa được xác nhận.':
+        g.action==='VOTE'?'Bạn chưa bỏ phiếu.':'Bạn chưa dùng kỹ năng.';
+      if(!confirm(what+' Vẫn kết thúc lượt?')) return;
+    }
+    return run(async()=>{
+      if(poll!==play || g!==game || key!==g.key) return;
+      const button=$('#nextStep');
+      button.disabled=true;
       try { await send('SOLO_NEXT '+key); }
       finally {
-        if(poll===play) await play();
-        if(poll===play) $('#nextStep').disabled=false;
+        try {if(poll===play) await play();}
+        finally {button.disabled=false;}
       }
     });
   };
-  $('#flip').onclick=()=>{
-    game.visible=!game.visible;
-    $('#flip').setAttribute('aria-pressed',String(game.visible));
-    $('#flip i').className=game.visible?'portrait '+role:'cardback';
-    $('#myrole').textContent=game.visible?roles[role][0]:'Vai bí mật';
-    $('#power').textContent=game.visible?roles[role][1]:'Chạm vào thẻ để xem vai.';
-    showIntel();
-  };
-  $('#seats').onclick=e=>{
-    const target=e.target.closest('button[data-seat]');
-    if (!target || target.disabled) return;
-    game.selected=target.dataset.seat;
+  $('#flip').onclick=()=>{game.visible=!game.visible; showIntel();};
+  showIntel();
+  function selectTarget(id){
+    const g=game;
+    if(!g || !g.action || !g.players) return;
+    const target=g.players.find(p=>p.id===id);
+    g.selected=target && targetable(g,target)?id:'';
     paintSeats();
+  }
+  $('#seats').onclick=e=>{
+    const button=e.target.closest('button[data-seat]');
+    if(button && !button.disabled) selectTarget(button.dataset.seat);
   };
+  $('#target').onchange=e=>selectTarget(e.target.value);
   $('#act').onclick=()=>{
     const g=game, id=g.selected, action=g.action, key=g.key;
+    if(!id || !action || busy) return;
     return run(async()=>{
-      if(g!==game || key!==g.key) return;
-      if (!action || !id) return;
+      if(g!==game || key!==g.key || action!==g.action) return notice('Lượt đã đổi. Hãy chọn lại mục tiêu.');
       const name=g.names.get(id);
-      if(action==='SUSPECT'){
-        await send('CHAT Tôi nghi @'+name);
-        g.selected='';
-        $('#receipt').textContent='Đã nêu nghi vấn. Hãy bỏ phiếu ở lượt sau.';
-        paintSeats();
-        await readChat(g,'public');
-        return;
-      }
-      const reply=await send(action+' '+id);
-      if (action==='SEER_CHECK') {
-        g.intel.push(`${name} thuộc phe ${reply==='OK SEER WOLF'?'Sói':'Dân'}.`);
+      const reply=await send(action==='SUSPECT'?'CHAT Tôi nghi @'+name:action+' '+id);
+      if(poll!==play || g!==game) return;
+      g.selected='';
+      g.done=id;
+      if(action==='SEER_CHECK'){
+        g.intel.push(seerReport(name,g.round,reply));
         g.seen=key;
+        g.action='';
+        g.visible=true;
         showIntel();
+      } else if(action==='VOTE'){
+        g.receipt='Đã bỏ phiếu loại '+name+'. Bạn có thể đổi phiếu trước khi chốt.';
+        g.ballot=parseBallot(await send('BALLOT'));
+      } else if(action==='SUSPECT'){
+        g.receipt='Đã nêu nghi vấn về '+name+'. Bạn vẫn cần bỏ phiếu ở lượt sau.';
+        await readChat(g,'public');
+      } else {
+        if(action==='GUARD_TARGET'){g.guard=id;g.guardRound=Number(g.round);}
+        const verb={GUARD_TARGET:'bảo vệ',WITCH_POISON:'đầu độc',WOLF_TARGET:'cắn',HUNTER_SHOT:'bắn'};
+        g.receipt='Đã chọn '+verb[action]+' '+name+'.';
       }
-      if (action==='GUARD_TARGET') {g.guard=id;g.guardRound=Number(g.round);}
-      if (key===g.key && poll===play) {
-        g.selected='';
-        $('#receipt').textContent=`Đã chọn ${name}.`;
-        if (action==='SEER_CHECK') g.action='';
-        paintSeats();
-      }
+      if(poll===play && g===game) paintSeats();
     });
   };
-  $('#heal').onclick=()=>run(async()=>{
-    const g=game;
-    await send('WITCH_SAVE');
-    g.saved=true;
-    if(poll===play) {$('#heal').hidden=true;$('#receipt').textContent='Đã chọn dùng bình cứu.';}
-  });
+  $('#heal').onclick=()=>{
+    const g=game, key=g.key;
+    return run(async()=>{
+      if(game!==g || key!==g.key) return notice('Lượt Phù thủy đã kết thúc.');
+      await send('WITCH_SAVE');
+      g.saved=g.healedNow=true;
+      $('#heal').hidden=true;
+      paintSeats();
+    });
+  };
   for (const ch of ['public','wolves']) $('#'+ch).onclick=()=>{
     game.channel=ch;
     $('#chat input').value='';
@@ -371,25 +412,90 @@ async function startGame(state) {
 }
 function showIntel(){
   const g=game;
-  const info=g.role==='WOLF'?['Bầy Sói: '+g.team.map(id=>g.names.get(id)).join(', ')]:g.intel;
-  $('#intel').textContent=g.visible?info.join(' '):'';
+  $('#flip').setAttribute('aria-pressed',String(g.visible));
+  $('#flip i').className=g.visible?'portrait '+g.role:'cardback';
+  $('#myrole').textContent=g.visible?roles[g.role][0]:'Vai bí mật';
+  $('#power').textContent=g.visible?roles[g.role][1]:'Chạm vào thẻ để xem vai.';
+  const info=g.role==='WOLF'?['Bầy Sói · '+g.team.map(id=>g.names.get(id)).join(', ')]:g.intel;
+  $('#intel').textContent=g.visible?info.join('\n'):'';
+  if(g.players) paintControls(g);
 }
+
+const nextLabels={ACTIONS:'Sang lượt Phù thủy', WITCH:'Kết thúc đêm', HUNTER:'Chốt phát bắn',
+  DAY_DISCUSSION:'Mở bỏ phiếu', DAY_VOTE:'Chốt phiếu', DAY_HUNTER:'Chốt phát bắn'};
+const instructions={
+  SEER_CHECK:'Chọn một người rồi bấm Soi. Mỗi đêm chỉ được soi một lần.',
+  WOLF_TARGET:'Chọn nạn nhân rồi bấm Cắn.',
+  GUARD_TARGET:'Chọn người rồi bấm Bảo vệ. Không được lặp lại mục tiêu đêm trước.',
+  HUNTER_SHOT:'Bạn có một phát bắn cuối. Chọn người rồi bấm Bắn.',
+  SUSPECT:'Đang thảo luận. Nêu nghi vấn chỉ gửi tin nhắn. Bỏ phiếu ở bước sau.',
+  VOTE:'Chọn một người còn sống rồi bấm Bỏ phiếu loại.'
+};
+
+function paintControls(g){
+  const {action,step,witch,alive,done}=g;
+  const voting=step==='DAY_VOTE';
+  const seen=g.seen===g.key;
+  const title=step==='ACTIONS' && (action || seen)?
+    'Đêm · '+roles[g.role][0]:phases[step];
+  $('#stepLabel').textContent='Vòng '+g.round+' · '+title;
+  $('#nextStep').hidden=!solo;
+  $('#nextStep').textContent=nextLabels[step]+' →';
+  $('#heal').hidden=true;
+  const vote=$('#voteStatus');
+  vote.hidden=!voting;
+  vote.textContent=voting?`${g.ballot.cast}/${g.ballot.eligible} người đã bỏ phiếu`+
+    (alive?(done?' · Phiếu của bạn → '+g.names.get(done):' · Bạn chưa bỏ phiếu'):' · Bạn đã bị loại'):'';
+  let hint=instructions[action];
+  if(!hint){
+    if(seen) hint=g.visible?'Chỉ bạn thấy kết quả soi. Úp thẻ để ẩn.':'Lật thẻ để xem lại kết quả soi.';
+    else if(!alive) hint='Bạn đã bị loại. Bạn có thể theo dõi ván đấu.';
+    else if(step==='DAY_DISCUSSION') hint='Thảo luận trong chat. Hết giờ sẽ chuyển sang bỏ phiếu.';
+    else if(step==='ACTIONS' && g.role==='WITCH') hint='Bạn dùng bình ở bước Phù thủy ngay sau lượt này.';
+    else if(step==='ACTIONS' && g.role==='HUNTER') hint='Bạn được bắn khi bị Sói cắn chết hoặc bị treo cổ, trừ khi trúng độc.';
+    else if(step==='ACTIONS') hint='Dân làng không có kỹ năng đêm. Bạn sẽ thảo luận và bỏ phiếu vào ban ngày.';
+    else hint='Lượt này bạn không có hành động.';
+  }
+  if(solo && action==='WOLF_TARGET' && g.team.length>1) hint='Chọn nạn nhân rồi bấm Cắn. Các Sói máy sẽ theo bạn.';
+  if(witch){
+    const [id,canSave]=witch;
+    hint=id==='0'?'Sói không chọn được nạn nhân.':'Sói tấn công '+g.names.get(id)+'.';
+    $('#heal').hidden=id==='0'||canSave==='0'||g.saved;
+    $('#heal').textContent='Cứu '+(g.names.get(id)||'');
+    if(action) hint+=' Chọn mục tiêu để dùng độc.';
+    if(!action && $('#heal').hidden) hint+=' Không còn hành động khả dụng.';
+  }
+  $('#prompt').textContent=hint;
+  const target=$('#target');
+  target.hidden=!action;
+  if(action){
+    const options=g.players.filter(p=>targetable(g,p));
+    update('#target','<option value="">Chọn người…</option>'+options.map(p=>
+      `<option value="${p.id}">${escape(p.name)}${p.id===g.me?' (Bạn)':''}</option>`).join(''));
+    if(target.value!==g.selected) target.value=g.selected;
+  }
+  const act=$('#act');
+  act.hidden=!action;
+  act.disabled=!g.selected || (voting && g.selected===done);
+  act.textContent=action?(voting && done?'Đổi phiếu':labels[action])+
+    (g.selected?' · '+g.names.get(g.selected):''):'';
+  const receipt=seen?(g.visible?'Kết quả riêng · '+g.intel.at(-1):'Đã soi thành công.'):g.receipt;
+  $('#receipt').textContent=[g.healedNow?'Đã dùng bình cứu.':'',receipt].filter(Boolean).join(' ');
+}
+
 function paintSeats(){
   const g=game;
-  const action=g.action;
-  const chosen=g.players.find(p=>p.id===g.selected);
   update('#seats',g.players.map((p,i)=>{
     const a=2*Math.PI*i/g.players.length;
-    const pick=canPick(action,p,g.me,g.team) &&
-      !(action==='GUARD_TARGET' && g.guardRound===Number(g.round)-1 && g.guard===p.id);
-    const cls=[p.alive?'':'dead',p.id===g.selected?'selected':'',p.id===g.me?'self':''].join(' ');
-    return `<button class="seat ${cls}" data-seat="${p.id}" title="${escape(p.name)}" style="--x:${50+42*Math.sin(a)}%;--y:${50-42*Math.cos(a)}%" ${pick?'':'disabled'}>
+    const selected=p.id===g.selected, picked=p.id===g.done;
+    const cls=[p.alive?'':'dead',selected?'selected':'',p.id===g.me?'self':'',picked?'picked':''].join(' ');
+    const status=!p.alive?'Đã loại':picked?(g.action==='VOTE'?'Đã bỏ phiếu':'Đã chọn'):
+      selected?'Đang chọn':!p.online?'Ngoại tuyến':p.id===g.me?'Bạn':'';
+    return `<button class="seat ${cls}" data-seat="${p.id}" title="${escape(p.name)}" aria-pressed="${selected}" style="--x:${50+42*Math.sin(a)}%;--y:${50-42*Math.cos(a)}%" ${targetable(g,p)?'':'disabled'}>
       <span>${p.alive?p.name.charAt(0).toUpperCase():'×'}</span><b>${escape(p.name)}</b>
-      <small>${!p.alive?'Đã loại':!p.online?'Ngoại tuyến':p.id===g.me?'Bạn':''}</small></button>`;
+      <small>${status}</small></button>`;
   }).join(''));
-  $('#act').hidden=!action;
-  $('#act').disabled=!chosen;
-  $('#act').textContent=action?labels[action]+(chosen?' · '+chosen.name:''):'';
+  paintControls(g);
 }
 function chatView(force=false) {
   const g=game, wolf=g.channel==='wolves';
@@ -424,41 +530,34 @@ async function play(state) {
     const [, , step,ms]=(await send(phase==='NIGHT'?'NIGHT_INFO':'TIMER')).split(' ');
     if (phase!=='NIGHT' && step!==phase) return;
     const alive=players.find(p=>p.id===g.me).alive;
-    let action=skillFor(phase,step,g.role,alive), witch;
-    if(solo && phase==='DAY_DISCUSSION' && alive) action='SUSPECT';
-    if(action==='WITCH_POISON') witch=(await send('WITCH_INFO')).split(' ').slice(2);
-    if(poll!==play||g!==game) return;
     const key=round+'-'+step;
+    let witch;
+    if(step==='WITCH' && g.role==='WITCH' && alive) witch=(await send('WITCH_INFO')).split(' ').slice(2);
+    if(key!==g.key || phase==='DAY_VOTE'){
+      g.ballot=parseBallot(await send('BALLOT'));
+      if(phase==='DAY_VOTE' && !g.ballot.eligible) return;
+    }
+    if(poll!==play||g!==game) return;
+    const action=stepAction(phase,step,g.role,alive,solo,g.seen===key,witch);
     if(key!==g.key){
-      $('#nextStep').hidden=!solo;
-      g.selected='';
-      $('#receipt').textContent='';
+      g.selected=g.done=g.receipt='';
+      g.healedNow=false;
       if(phase!==g.phase) {
         g.channel=(phase==='NIGHT' && g.role==='WOLF' && alive)?'wolves':'public';
         $('#chat input').value='';
       }
     }
     if(!alive) {g.channel='public';$('#chat input').value='';}
-    if(g.seen===key || (witch && witch[2]==='0')) action='';
-    Object.assign(g,{phase,round,players,key,alive,action});
+    if(phase==='DAY_VOTE' && g.ballot.mine!=='0') g.done=g.ballot.mine;
+    Object.assign(g,{phase,round,players,key,alive,action,step,witch});
     document.body.className=phase==='NIGHT'?'night':'day';
     $('#phase').textContent=phases[step];
     $('#round').textContent='Vòng '+round;
-    $('#time').textContent=Math.ceil(+ms/1000)+'s';
-    $('#heal').hidden=true;
-    let hint=action?'Chọn người để '+labels[action].toLowerCase()+'.':
-      !alive?'Bạn đã bị loại. Hãy theo dõi ván đấu.':
-      step==='DAY_DISCUSSION'?'Hãy thảo luận để tìm ra Sói.':g.seen===key?'Mở thẻ vai để xem kết quả soi.':'Chờ người chơi khác hành động.';
-    if(witch){
-      const [id,canSave]=witch;
-      hint=id==='0'?'Sói không chọn được nạn nhân.':'Sói tấn công '+g.names.get(id)+'.';
-      if(action) hint+=' Chọn người nếu muốn dùng độc.';
-      $('#heal').hidden=id==='0'||canSave==='0'||g.saved===true;
-      $('#heal').textContent='Cứu '+(g.names.get(id)||'');
-    }
-    if(action==='SUSPECT') hint='Chọn người để nêu nghi vấn trong chat. Bot sẽ cân nhắc khi bỏ phiếu.';
-    if(solo && action==='WOLF_TARGET' && g.team.length>1) hint='Chọn nạn nhân. Các Sói máy sẽ theo bạn.';
-    $('#prompt').textContent=hint;
+    const clock=solo && manual?'Thủ công':Math.ceil(+ms/1000)+'s';
+    $('#time').textContent=clock;
+    $('#timing').textContent=clock;
+    $('#tally').hidden=g.ballot.day==='0';
+    $('#tally').textContent=voteReport(g.ballot,g.names);
     paintSeats();
     chatView();
     await readChat(g,g.channel);
@@ -486,7 +585,7 @@ async function watchResults() {
 }
 async function finish(snapshot) {
   const g=game;
-  const [result,reveal,info]=await Promise.all([send('RESULT'),send('REVEAL'),send('ROOM_INFO')]);
+  const [result,reveal,info,ballot]=await Promise.all([send('RESULT'),send('REVEAL'),send('ROOM_INFO'),send('BALLOT')]);
   if(poll!==play || game!==g) return;
   const village=result==='OK RESULT VILLAGE', revealed=roster(reveal);
   const won=role=>village===(role!=='WOLF');
@@ -495,6 +594,7 @@ async function finish(snapshot) {
     <div class="ornament">Phòng #${roomId} · Vòng ${snapshot.round}</div>
     <h2>${village?'Dân làng chiến thắng':'Ma Sói chiến thắng'}</h2>
     <p>${won(g.role)?'Bạn đã thắng cùng đồng đội.':'Phe của bạn đã thua ván này.'}</p>
+    <p id="lastVote">${escape(voteReport(parseBallot(ballot),g.names))}</p>
     <div class="reveals">${snapshot.players.map(p=>{
       const role=revealed.get(p.id);
       return `<article class="${won(role)?'winner':''}"><i class="portrait ${role}"></i>

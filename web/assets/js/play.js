@@ -29,3 +29,34 @@ export function parseChat(reply) {
   const [,seq,round,id,text]=match;
   return {seq,round,id,text};
 }
+
+// The server returns only the caller's open choice. Counts by target
+// refer exclusively to the previous closed day, even during a new vote.
+export function parseBallot(reply) {
+  const [, , cast, eligible, mine, day, out, ...totals] = reply.split(' ');
+  return {cast:Number(cast), eligible:Number(eligible), mine, day, out,
+    totals:totals.map(token=>token.split(':')).sort((a,b)=>Number(b[1])-Number(a[1]))};
+}
+export function voteReport(ballot,names) {
+  if (!ballot || ballot.day==='0') return '';
+  const {day,out,totals}=ballot;
+  const result=out!=='0'?names.get(out)+' bị loại':
+    totals.length?'Hòa phiếu, không ai bị loại':'Không có phiếu, không ai bị loại';
+  const counts=totals.map(([id,n])=>`${names.get(id)} · ${n} phiếu`);
+  return [`Ngày ${day} — ${result}`,counts.join('   /   ')].filter(Boolean).join('\n');
+}
+export function seerReport(name,round,reply) {
+  if(!['OK SEER WOLF','OK SEER VILLAGE'].includes(reply)) throw new Error('Invalid SEER reply');
+  return `Đêm ${round} · ${name} ${reply==='OK SEER WOLF'?'là Sói':'không phải Sói'}.`;
+}
+export function targetable(g,p) {
+  return canPick(g.action,p,g.me,g.team) &&
+    !(g.action==='GUARD_TARGET' && g.guardRound===Number(g.round)-1 && g.guard===p.id);
+}
+export function stepAction(phase,step,role,alive,solo,seen,witch) {
+  if(phase==='DAY_DISCUSSION' && solo && alive) return 'SUSPECT';
+  const action=skillFor(phase,step,role,alive);
+  if(action==='SEER_CHECK' && seen) return '';
+  if(action==='WITCH_POISON' && witch?.[2]==='0') return '';
+  return action;
+}

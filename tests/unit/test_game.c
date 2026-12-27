@@ -273,14 +273,19 @@ static void test_day(void)
     assert(ww_game_vote(&g,4,3)==WW_GAME_OK);
     assert(ww_game_advance_day(&g)==WW_GAME_OK && !g.players[2].alive);
     assert(g.phase==WW_PHASE_NIGHT && g.round==2);
+    assert(g.ballot_round==1 && g.ballot_out==3);
+    assert(g.ballot_counts[2]==2 && g.ballot_counts[0]==1 && g.ballot_counts[1]==0);
     for(unsigned i=0;i<g.count;i++) assert(!g.players[i].day_vote);
     g.phase=WW_PHASE_DAY_VOTE;
     assert(ww_game_vote(&g,1,2)==WW_GAME_OK);
     assert(ww_game_vote(&g,2,1)==WW_GAME_OK);
     assert(ww_game_advance_day(&g)==WW_GAME_OK && g.players[0].alive && g.players[1].alive);
     assert(g.round==3);
+    assert(g.ballot_round==2 && !g.ballot_out && g.ballot_counts[0]==1 && g.ballot_counts[1]==1);
     g.phase=WW_PHASE_DAY_VOTE;
     assert(ww_game_advance_day(&g)==WW_GAME_OK && g.round==4);
+    assert(g.ballot_round==3 && !g.ballot_out);
+    for(unsigned i=0;i<g.count;i++) assert(!g.ballot_counts[i]);
     g.phase=WW_PHASE_DAY_VOTE;
     assert(ww_game_vote(&g,2,1)==WW_GAME_OK);
     assert(ww_game_advance_day(&g)==WW_GAME_OK && g.winner==WW_WIN_VILLAGE);
@@ -309,6 +314,22 @@ static void test_day(void)
 
 int main(void)
 {
+    for(unsigned mode=1;mode<=3;mode++) {
+        for(unsigned role=WW_ROLE_WOLF;role<WW_ROLE_COUNT;role++) {
+            const int64_t ids[]={1,2,3,4,5,6,7,8,9,10};
+            ww_game g;
+            unsigned n=4+mode*2;
+            assert(ww_game_prepare(&g,1,mode,ids,n)==WW_GAME_OK);
+            assert(ww_game_start_practice(&g,WW_ROLE_COUNT)==WW_GAME_INVALID_ARGUMENT);
+            assert(ww_game_start_practice(&g,(ww_role)role)==WW_GAME_OK);
+            assert(g.players[0].role==(ww_role)role);
+            unsigned counts[WW_ROLE_COUNT]={0};
+            for(unsigned j=0;j<n;j++) ++counts[g.players[j].role];
+            ww_game_config expected;
+            assert(ww_game_configure(mode,n,&expected)==WW_GAME_OK);
+            assert(!memcmp(counts,expected.roles,sizeof counts));
+        }
+    }
     test_mode_config();
     test_prepare_roster();
     test_names();

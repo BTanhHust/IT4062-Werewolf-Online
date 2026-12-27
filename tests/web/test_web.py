@@ -74,13 +74,27 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.expect(observer, "ROOM_JOIN 1", "ERR ROOM_NOT_FOUND")
         await self.expect(observer, "ROOM_CREATE 2", "OK ROOM 2")
         await self.expect(observer, "SOLO_NEXT 1-ACTIONS", "ERR SOLO_ONLY")
+        await self.expect(observer, "SOLO_CLOCK MANUAL", "ERR SOLO_ONLY")
+        await self.expect(observer, "SOLO_ROLE SEER", "ERR SOLO_ONLY")
         for mode, count in [(1, 6), (2, 8), (3, 10)]:
             await self.expect(ws, f"ROOM_MODE {mode}", "OK MODE_CHANGED")
             info = (await self.request(ws, "ROOM_INFO")).split()
             self.assertEqual(info[2:6], ["1", str(mode), str(count), "Solo:1:1"])
             self.assertEqual(len(info[6:]), count-1)
             self.assertTrue(all(bot.endswith(".bot:0:1") for bot in info[6:]))
+            clock = "AUTO" if mode == 1 else "MANUAL"
+            await self.expect(ws, "SOLO_CLOCK " + clock, "OK CLOCK_SET")
+            await self.expect(ws, "SOLO_ROLE " + ("SEER" if mode == 2 else "NONE"), "OK ROLE_SET")
             await self.expect(ws, "START", "OK GAME_STARTED")
+            if mode == 2:
+                await asyncio.sleep(2.8)
+                await self.expect(ws, "NIGHT_INFO", "OK NIGHT_INFO ACTIONS 0")
+                await self.expect(ws, "ROLE", "OK ROLE SEER")
+                target = (await self.request(ws, "ROSTER")).split()[3].split(":")[0]
+                peek = await self.request(ws, f"SEER_CHECK {target}")
+                self.assertIn(peek, ("OK SEER WOLF", "OK SEER VILLAGE"))
+                await self.expect(ws, f"SEER_CHECK {target}", "ERR ALREADY_USED")
+                await self.expect(ws, "CHAT_READ 0", "OK EMPTY")
             await self.expect(ws, "REVEAL", "ERR WRONG_PHASE")
             role = (await self.request(ws, "ROLE")).split()[2]
             pack = (await self.request(ws, "WOLF_TEAM")).split()[2:] if role == "WOLF" else []
@@ -136,6 +150,8 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.expect(group[wolf-1], "WOLF_CHAT riêng", "OK SENT 1")
         await self.expect(seer, "WOLF_READ 0", "ERR WRONG_ROLE")
         await self.expect(seer, f"SEER_CHECK {wolf}", "OK SEER WOLF")
+        await self.expect(seer, f"SEER_CHECK {villager}", "ERR ALREADY_USED")
+        await self.expect(witch, f"SEER_CHECK {wolf}", "ERR WRONG_ROLE")
         await self.expect(group[wolf-1], f"WOLF_TARGET {villager}", "OK SKILL_ACCEPTED")
         await self.wait_for(witch, "NIGHT_INFO", "WITCH")
         await self.expect(witch, "WITCH_INFO", f"OK WITCH_INFO {villager} 1 1")
@@ -144,9 +160,14 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
         await self.expect(host, "CHAT Chào cả làng!", "OK SENT 1")
         await self.expect(group[1], "CHAT_READ 0", "OK MESSAGE 1 1 1 Chào cả làng!")
         await self.wait_for(host, "STATE", "DAY_VOTE")
+        await self.expect(seer, f"VOTE {villager}", "OK VOTED")
+        await self.expect(seer, "BALLOT", f"OK BALLOT 1 6 {villager} 0 0")
         await self.expect(seer, f"VOTE {wolf}", "OK VOTED")
+        await self.expect(seer, "BALLOT", f"OK BALLOT 1 6 {wolf} 0 0")
+        await self.expect(witch, "BALLOT", "OK BALLOT 1 6 0 0 0")
         await self.wait_for(host, "STATE", "GAME_OVER")
         await self.expect(host, "RESULT", "OK RESULT VILLAGE")
+        await self.expect(witch, "BALLOT", f"OK BALLOT 0 0 0 1 {wolf} {wolf}:1")
         reveal = "OK REVEAL " + " ".join(f"{i}:{r}" for i, r in enumerate(roles, 1))
         for ws in group:
             await self.expect(ws, "REVEAL", reveal)

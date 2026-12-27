@@ -1,4 +1,5 @@
 #include "game.h"
+#include <string.h>
 #include <openssl/rand.h>
 
 ww_game_result ww_game_configure(unsigned mode, unsigned count, ww_game_config *out)
@@ -91,7 +92,7 @@ static int secure_random(void *ctx, unsigned limit, unsigned *out)
     return 0;
 }
 
-ww_game_result ww_game_start(ww_game *game, ww_game_rng rng, void *ctx)
+static ww_game_result deal(ww_game *game, ww_game_rng rng, void *ctx, ww_role fixed)
 {
     if (!game || !game->room_id) return WW_GAME_INVALID_ARGUMENT;
     if (game->phase != WW_PHASE_LOBBY) return WW_GAME_INVALID_PHASE;
@@ -100,13 +101,20 @@ ww_game_result ww_game_start(ww_game *game, ww_game_rng rng, void *ctx)
     if (result != WW_GAME_OK) return result;
     ww_role roles[WW_GAME_MAX_PLAYERS];
     unsigned n = 0;
+    if (fixed != WW_ROLE_NONE) {
+        if ((unsigned)fixed >= WW_ROLE_COUNT || !config.roles[fixed]) return WW_GAME_INVALID_ARGUMENT;
+        --config.roles[fixed];
+        roles[n++] = fixed;
+    }
+    const unsigned first = n;
     for (unsigned role = WW_ROLE_WOLF; role < WW_ROLE_COUNT; role++)
         for (unsigned i = 0; i < config.roles[role]; i++)
             roles[n++] = (ww_role)role;
     if (!rng) rng = secure_random;
-    for (unsigned i = n; i > 1; i--) {
+    for (unsigned i = n; i > first + 1; i--) {
         unsigned j = 0;
-        if (rng(ctx, i, &j) != 0 || j >= i) return WW_GAME_RANDOM_FAILED;
+        if (rng(ctx, i-first, &j) != 0 || j >= i-first) return WW_GAME_RANDOM_FAILED;
+        j += first;
         ww_role temp = roles[i-1];
         roles[i-1] = roles[j];
         roles[j] = temp;
@@ -115,6 +123,16 @@ ww_game_result ww_game_start(ww_game *game, ww_game_rng rng, void *ctx)
     game->round = 1;
     game->phase = WW_PHASE_NIGHT;
     return WW_GAME_OK;
+}
+
+ww_game_result ww_game_start(ww_game *game, ww_game_rng rng, void *ctx)
+{
+    return deal(game,rng,ctx,WW_ROLE_NONE);
+}
+
+ww_game_result ww_game_start_practice(ww_game *game, ww_role role)
+{
+    return deal(game,NULL,NULL,role);
 }
 
 ww_game_result ww_game_mark_disconnected(ww_game *game, int64_t account_id)
@@ -226,7 +244,7 @@ ww_game_result ww_game_skill(ww_game *g, int64_t actor, ww_skill skill,
     }
 }
 
-static int64_t unique_choice(const ww_game *g, int night)
+static int64_t unique_choice(const ww_game *g, int night, unsigned *closed)
 {
     unsigned votes[WW_GAME_MAX_PLAYERS] = {0};
     for (unsigned i = 0; i < g->count; i++) {
@@ -236,6 +254,7 @@ static int64_t unique_choice(const ww_game *g, int night)
             if (target >= 0) votes[target]++;
         }
     }
+    if (closed) memcpy(closed, votes, sizeof votes);
     unsigned best = 0;
     int64_t chosen = 0;
     for (unsigned i = 0; i < g->count; i++) {
@@ -269,7 +288,7 @@ ww_game_result ww_game_advance_night(ww_game *g)
 {
     if (!g || g->phase != WW_PHASE_NIGHT) return WW_GAME_INVALID_PHASE;
     if (g->night_stage == WW_NIGHT_ACTIONS) {
-        g->attack_target = unique_choice(g, 1);
+        g->attack_target = unique_choice(g, 1, NULL);
         g->night_stage = WW_NIGHT_WITCH;
     } else if (g->night_stage == WW_NIGHT_WITCH) {
         int attacked = ww_game_find_player(g, g->attack_target);
@@ -338,7 +357,9 @@ ww_game_result ww_game_advance_day(ww_game *g)
         return WW_GAME_OK;
     }
     if (g->phase == WW_PHASE_DAY_VOTE) {
-        int i = ww_game_find_player(g, unique_choice(g, 0));
+        g->ballot_round = g->round;
+        g->ballot_out = unique_choice(g, 0, g->ballot_counts);
+        int i = ww_game_find_player(g, g->ballot_out);
         if (i >= 0) {
             ww_game_player *p = &g->players[i];
             p->alive = 0;
