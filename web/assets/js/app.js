@@ -224,8 +224,196 @@ async function roomInfo() {
     if(poll===roomInfo) await startGame(state);
   } catch(e) {if(e.message!=='GAME_NOT_STARTED') throw e;}
 }
-async function startGame() {
+
+import {roster,parseState,skillFor,canPick,parseChat} from './play.js';
+Object.assign(errors,{
+  WRONG_PHASE:'Đã chuyển giai đoạn.', WRONG_STAGE:'Đã hết lượt hành động.',
+  WRONG_ROLE:'Vai của bạn không thể thực hiện hành động này.',
+  NOT_ALIVE:'Bạn đã bị loại.', INVALID_TARGET:'Mục tiêu không hợp lệ.',
+  ALREADY_USED:'Bạn đã dùng kỹ năng này.', REPEAT_GUARD:'Không thể bảo vệ cùng người hai đêm liên tiếp.'
+});
+const labels={WOLF_TARGET:'Cắn',SEER_CHECK:'Soi',GUARD_TARGET:'Bảo vệ',WITCH_POISON:'Đầu độc',
+  HUNTER_SHOT:'Bắn',VOTE:'Bỏ phiếu loại'};
+const phases={ACTIONS:'Đêm xuống',WITCH:'Lượt Phù thủy',HUNTER:'Lượt Thợ săn',
+  DAY_HUNTER:'Lượt Thợ săn',DAY_DISCUSSION:'Thảo luận',DAY_VOTE:'Bỏ phiếu'};
+let game;
+async function startGame(state) {
+  const names=roster(await send('ROSTER'));
+  const me=[...names].find(([,n])=>n===user)[0];
+  const role=(await send('ROLE')).split(' ')[2];
+  const team=role==='WOLF'?(await send('WOLF_TEAM')).split(' ').slice(2):[];
+  game={names,me,role,team,channel:'public',cursor:{public:'0',wolves:'0'},lines:{public:[],wolves:[]},
+    selected:'',key:'',intel:[],action:'',phase:'',guard:'',guardRound:0};
+  screen.innerHTML=`<div class="row heading"><h3>Phòng #${roomId}</h3><span class="username push">${escape(user)}</span><button id="leave">Rời phòng</button></div>
+    <div class="tabletop">
+      <section class="panel identity">
+        <button id="flip" aria-pressed="false" aria-label="Hiện hoặc ẩn vai của bạn"><i class="cardback"></i></button>
+        <div><h3 id="myrole">Vai bí mật</h3><p id="power">Chạm vào thẻ để xem vai.</p><p id="intel"></p></div>
+      </section>
+      <section class="arena">
+        <div class="ring"><div class="dial"><span id="round"></span><h3 id="phase"></h3><b id="time"></b></div><div id="seats"></div></div>
+        <div class="actions panel"><p id="prompt"></p><div class="row"><button id="heal" hidden></button><button class="primary" id="act" hidden></button></div><span id="receipt" role="status"></span></div>
+      </section>
+      <section class="panel chat"><div class="row"><button id="public">Dân làng</button><button id="wolves" hidden>Bầy Sói</button></div>
+        <div id="log" role="log" aria-live="polite"></div>
+        <form id="chat"><input aria-label="Tin nhắn" placeholder="Viết tin nhắn" autocomplete="off" maxlength="240" disabled><button disabled>Gửi</button></form>
+      </section>
+    </div>`;
+  $('#leave').onclick=()=>{if(confirm('Rời phòng sẽ mất quyền quay lại ván này. Rời phòng?')) leave();};
+  $('#flip').onclick=()=>{
+    game.visible=!game.visible;
+    $('#flip').setAttribute('aria-pressed',String(game.visible));
+    $('#flip i').className=game.visible?'portrait '+role:'cardback';
+    $('#myrole').textContent=game.visible?roles[role][0]:'Vai bí mật';
+    $('#power').textContent=game.visible?roles[role][1]:'Chạm vào thẻ để xem vai.';
+    showIntel();
+  };
+  $('#seats').onclick=e=>{
+    const target=e.target.closest('button[data-seat]');
+    if (!target || target.disabled) return;
+    game.selected=target.dataset.seat;
+    paintSeats();
+  };
+  $('#act').onclick=()=>run(async()=>{
+    const g=game, id=g.selected, action=g.action, key=g.key;
+    if (!action || !id) return;
+    const reply=await send(action+' '+id);
+    const name=g.names.get(id);
+    if (action==='SEER_CHECK') {
+      g.intel.push(`${name} thuộc phe ${reply==='OK SEER WOLF'?'Sói':'Dân'}.`);
+      g.seen=key;
+      showIntel();
+    }
+    if (action==='GUARD_TARGET') {g.guard=id;g.guardRound=Number(g.round);}
+    if (key===g.key && poll===play) {
+      g.selected='';
+      $('#receipt').textContent=`Đã chọn ${name}.`;
+      if (action==='SEER_CHECK') g.action='';
+      paintSeats();
+    }
+  });
+  $('#heal').onclick=()=>run(async()=>{
+    const g=game;
+    await send('WITCH_SAVE');
+    g.saved=true;
+    if(poll===play) {$('#heal').hidden=true;$('#receipt').textContent='Đã chọn dùng bình cứu.';}
+  });
+  for (const ch of ['public','wolves']) $('#'+ch).onclick=()=>{
+    game.channel=ch;
+    $('#chat input').value='';
+    chatView(true);
+  };
+  $('#chat').onsubmit=e=>{
+    e.preventDefault();
+    const input=$('#chat input'), text=input.value.trim();
+    if(input.disabled || !text) return;
+    if(new TextEncoder().encode(text).length>240) return notice('Tin nhắn vượt quá 240 byte.');
+    const ch=game.channel;
+    run(async()=>{
+      await send((ch==='wolves'?'WOLF_CHAT ':'CHAT ')+text);
+      if (input.value.trim()===text) input.value='';
+      if(poll===play) await readChat(game,ch);
+    });
+  };
+  poll=play;
+  await play(state);
+}
+function showIntel(){
+  const g=game;
+  const info=g.role==='WOLF'?['Bầy Sói: '+g.team.map(id=>g.names.get(id)).join(', ')]:g.intel;
+  $('#intel').textContent=g.visible?info.join(' '):'';
+}
+function paintSeats(){
+  const g=game;
+  const action=g.action;
+  const chosen=g.players.find(p=>p.id===g.selected);
+  update('#seats',g.players.map((p,i)=>{
+    const a=2*Math.PI*i/g.players.length;
+    const pick=canPick(action,p,g.me,g.team) &&
+      !(action==='GUARD_TARGET' && g.guardRound===Number(g.round)-1 && g.guard===p.id);
+    const cls=[p.alive?'':'dead',p.id===g.selected?'selected':'',p.id===g.me?'self':''].join(' ');
+    return `<button class="seat ${cls}" data-seat="${p.id}" title="${escape(p.name)}" style="--x:${50+42*Math.sin(a)}%;--y:${50-42*Math.cos(a)}%" ${pick?'':'disabled'}>
+      <span>${p.alive?p.name.charAt(0).toUpperCase():'×'}</span><b>${escape(p.name)}</b>
+      <small>${!p.alive?'Đã loại':!p.online?'Ngoại tuyến':p.id===g.me?'Bạn':''}</small></button>`;
+  }).join(''));
+  $('#act').hidden=!action;
+  $('#act').disabled=!chosen;
+  $('#act').textContent=action?labels[action]+(chosen?' · '+chosen.name:''):'';
+}
+function chatView(force=false) {
+  const g=game, wolf=g.channel==='wolves';
+  $('#wolves').hidden=g.role!=='WOLF'||!g.alive;
+  for(const ch of ['public','wolves']) $('#'+ch).setAttribute('aria-pressed',String(ch===g.channel));
+  const allowed=g.alive&&(wolf?g.phase==='NIGHT':g.phase==='DAY_DISCUSSION');
+  $('#chat input').disabled=$('#chat button').disabled=!allowed;
+  $('#chat input').placeholder=allowed?'Viết tin nhắn':!g.alive?'Chỉ xem':wolf?'Chat vào ban đêm':'Chờ thảo luận';
+  const log=$('#log'), last=log.scrollHeight-log.scrollTop-log.clientHeight<42;
+  update('#log',g.lines[g.channel].map(m=>`<p><strong>${escape(g.names.get(m.id))}</strong> ${escape(m.text)}</p>`).join('')||'<p>Chưa có tin nhắn.</p>');
+  if(force||last) log.scrollTop=log.scrollHeight;
+}
+async function readChat(g,ch) {
+  for(let n=0;n<8 && poll===play && g===game;n++){
+    const reply=await send((ch==='wolves'?'WOLF_READ ':'CHAT_READ ')+g.cursor[ch]);
+    const m=parseChat(reply);
+    if(!m) break;
+    if(BigInt(m.seq)<=BigInt(g.cursor[ch])) break;
+    g.cursor[ch]=m.seq;
+    g.lines[ch].push(m);
+    if(g.lines[ch].length>32) g.lines[ch].shift();
+  }
+  if (poll===play && g===game) chatView();
+}
+async function play(state) {
+  const g=game;
+  try {
+    const snapshot=parseState(state || await send('STATE'),g.names);
+    const {phase,round,players}=snapshot;
+    if(g!==game || poll!==play) return;
+    if(phase==='GAME_OVER') return await finish(snapshot);
+    const [, , step,ms]=(await send(phase==='NIGHT'?'NIGHT_INFO':'TIMER')).split(' ');
+    if (phase!=='NIGHT' && step!==phase) return;
+    const alive=players.find(p=>p.id===g.me).alive;
+    let action=skillFor(phase,step,g.role,alive), witch;
+    if(action==='WITCH_POISON') witch=(await send('WITCH_INFO')).split(' ').slice(2);
+    if(poll!==play||g!==game) return;
+    const key=round+'-'+step;
+    if(key!==g.key){
+      g.selected='';
+      $('#receipt').textContent='';
+      g.channel=(phase==='NIGHT' && g.role==='WOLF' && alive)?'wolves':'public';
+      $('#chat input').value='';
+    }
+    if(!alive) g.channel='public';
+    if(g.seen===key || (witch && witch[2]==='0')) action='';
+    Object.assign(g,{phase,round,players,key,alive,action});
+    document.body.className=phase==='NIGHT'?'night':'day';
+    $('#phase').textContent=phases[step];
+    $('#round').textContent='Vòng '+round;
+    $('#time').textContent=Math.ceil(+ms/1000)+'s';
+    $('#heal').hidden=true;
+    let hint=action?'Chọn người để '+labels[action].toLowerCase()+'.':
+      !alive?'Bạn đã bị loại. Hãy theo dõi ván đấu.':
+      step==='DAY_DISCUSSION'?'Hãy thảo luận để tìm ra Sói.':g.seen===key?'Mở thẻ vai để xem kết quả soi.':'Chờ người chơi khác hành động.';
+    if(witch){
+      const [id,canSave]=witch;
+      hint=id==='0'?'Sói không chọn được nạn nhân.':'Sói tấn công '+g.names.get(id)+'.';
+      if(action) hint+=' Chọn người nếu muốn dùng độc.';
+      $('#heal').hidden=id==='0'||canSave==='0'||g.saved===true;
+      $('#heal').textContent='Cứu '+(g.names.get(id)||'');
+    }
+    $('#prompt').textContent=hint;
+    paintSeats();
+    chatView();
+    await readChat(g,g.channel);
+  } catch(e) {
+    if(poll!==play) return;
+    if(e.message==='GAME_NOT_STARTED') return waiting();
+    if(!['WRONG_PHASE','WRONG_STAGE','NOT_ALIVE'].includes(e.message)) throw e;
+  }
+}
+async function finish() {
+  const winner=(await send('RESULT')).split(' ')[2];
   poll=null;
-  screen.innerHTML='<section class="panel"><h2>Ván đã bắt đầu</h2><button id="leave">Rời phòng</button></section>';
+  screen.innerHTML=`<section class="panel"><h2>${winner==='VILLAGE'?'Dân làng':'Ma Sói'} thắng</h2><button id="leave">Rời phòng</button></section>`;
   $('#leave').onclick=leave;
 }
