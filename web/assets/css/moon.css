@@ -167,3 +167,17 @@ dialog p{margin-top:13px;font-size:15px}
  .identity p{font-size:14px}.identity,.actions,.chat{padding:13px}
  .identity #flip{max-width:73px}.cardback:after{font-size:21px}
 }
+
+/* Results */
+.outcome{max-width:1050px;margin:auto;text-align:center}
+.outcome h2{margin:20px 0 8px;color:#ffe7b7}
+.outcome .row{justify-content:center;flex-wrap:wrap}
+.outcome .ornament{letter-spacing:.18em}
+.reveals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:14px;margin:28px 0}
+.reveals article{text-align:left;border:1px solid #35405b;display:flex;align-items:center;gap:14px;padding:12px;border-radius:12px;background:#101627}
+.reveals .winner{background:linear-gradient(110deg,#4933227a,#181823);border-color:#d5ad69aa}
+.reveals b,.reveals strong,.reveals small{display:block;overflow-wrap:anywhere}
+.reveals small,#resultHint{font-size:14px;color:var(--muted)}
+#resultHint{margin-top:14px}
+.seat:active{transform:translate(-50%,-50%)}
+@media(max-width:570px){.seat:active{transform:none}.reveals{gap:8px}}

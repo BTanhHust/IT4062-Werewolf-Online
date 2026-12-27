@@ -42,7 +42,11 @@ link.socket.onopen = async () => {
 async function run(action) {
   if (busy || !connected) return;
   busy = true;
-  try { await action(); }
+  const view=poll;
+  try {
+    if (pendingRefresh) await pendingRefresh;
+    if (connected && poll===view) await action();
+  }
   catch (e) { notice(describe(e)); }
   finally { busy = false; }
 }
@@ -121,14 +125,14 @@ const modeLimits = [null,[6,8],[8,12],[10,12]];
 const modes = [1,2,3].map(m => `<option value="${m}">${m} Sói · ${modeLimits[m].join('–')} người</option>`).join('');
 const escape = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;')
   .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-let roomId, host, refreshing = false;
+let roomId, host, pendingRefresh;
 async function refresh() {
-  if (!poll || refreshing || !connected) return;
+  if (!poll || busy || pendingRefresh || !connected) return;
   const current = poll;
-  refreshing = true;
-  try {await current();}
+  pendingRefresh = current();
+  try {await pendingRefresh;}
   catch(e) { if (poll===current) notice(describe(e)); }
-  finally {refreshing=false;}
+  finally {pendingRefresh=null;}
 }
 setInterval(() => { if (!busy) refresh(); }, 1000);
 function update(selector, markup) {
@@ -139,6 +143,7 @@ function update(selector, markup) {
   }
 }
 async function lobby() {
+  game=null;
   document.body.className = 'inside';
   roomId = '';
   host = false;
@@ -183,6 +188,7 @@ function leave() {
   run(async () => { await send('ROOM_LEAVE'); await lobby(); });
 }
 async function waiting() {
+  game=null;
   document.body.className='inside';
   screen.innerHTML = `
     <div class="row heading"><h2>Phòng #${roomId}</h2><button class="push" id="leave">Rời phòng</button></div>
@@ -191,7 +197,10 @@ async function waiting() {
         <p id="hint"></p><button class="primary" id="ready" disabled>Sẵn sàng</button>
         <button id="start" hidden>Bắt đầu ván</button></aside></div>`;
   $('#leave').onclick=leave;
-  const act = cmd => run(async () => { await send(cmd); await roomInfo(); });
+  const act = cmd => run(async () => {
+    try { await send(cmd); }
+    finally { if (poll===roomInfo) await roomInfo(); }
+  });
   $('#ready').onclick=() => act($('#ready').dataset.action);
   $('#start').onclick=() => act('START');
   $('#mode').onchange=() => act('ROOM_MODE '+$('#mode').value);
@@ -207,7 +216,7 @@ async function roomInfo() {
   const ready=mine[2]==='1', [min,max]=modeLimits[mode];
   const allReady=people.every(p=>p[2]==='1');
   $('#mode').disabled=!host;
-  if(document.activeElement!==$('#mode') || !host) $('#mode').value=mode;
+  if(document.activeElement!==$('#mode') || !host || busy) $('#mode').value=mode;
   $('#count').textContent=`Người chơi · ${people.length}/${max}`;
   update('#players',people.map(([name,h,r])=>`<div class="row room">
     <span class="avatar">${name[0].toUpperCase()}</span><span class="username">${escape(name)}${name===user?' (Bạn)':''}</span>
@@ -241,7 +250,9 @@ async function startGame(state) {
   const names=roster(await send('ROSTER'));
   const me=[...names].find(([,n])=>n===user)[0];
   const role=(await send('ROLE')).split(' ')[2];
-  const team=role==='WOLF'?(await send('WOLF_TEAM')).split(' ').slice(2):[];
+  const mine=parseState(state,names).players.find(p=>p.id===me);
+  const team=role==='WOLF' && mine.alive && mine.online?(await send('WOLF_TEAM')).split(' ').slice(2):[];
+  if(poll!==roomInfo) return;
   game={names,me,role,team,channel:'public',cursor:{public:'0',wolves:'0'},lines:{public:[],wolves:[]},
     selected:'',key:'',intel:[],action:'',phase:'',guard:'',guardRound:0};
   screen.innerHTML=`<div class="row heading"><h3>Phòng #${roomId}</h3><span class="username push">${escape(user)}</span><button id="leave">Rời phòng</button></div>
@@ -274,24 +285,27 @@ async function startGame(state) {
     game.selected=target.dataset.seat;
     paintSeats();
   };
-  $('#act').onclick=()=>run(async()=>{
+  $('#act').onclick=()=>{
     const g=game, id=g.selected, action=g.action, key=g.key;
-    if (!action || !id) return;
-    const reply=await send(action+' '+id);
-    const name=g.names.get(id);
-    if (action==='SEER_CHECK') {
-      g.intel.push(`${name} thuộc phe ${reply==='OK SEER WOLF'?'Sói':'Dân'}.`);
-      g.seen=key;
-      showIntel();
-    }
-    if (action==='GUARD_TARGET') {g.guard=id;g.guardRound=Number(g.round);}
-    if (key===g.key && poll===play) {
-      g.selected='';
-      $('#receipt').textContent=`Đã chọn ${name}.`;
-      if (action==='SEER_CHECK') g.action='';
-      paintSeats();
-    }
-  });
+    return run(async()=>{
+      if(g!==game || key!==g.key) return;
+      if (!action || !id) return;
+      const reply=await send(action+' '+id);
+      const name=g.names.get(id);
+      if (action==='SEER_CHECK') {
+        g.intel.push(`${name} thuộc phe ${reply==='OK SEER WOLF'?'Sói':'Dân'}.`);
+        g.seen=key;
+        showIntel();
+      }
+      if (action==='GUARD_TARGET') {g.guard=id;g.guardRound=Number(g.round);}
+      if (key===g.key && poll===play) {
+        g.selected='';
+        $('#receipt').textContent=`Đã chọn ${name}.`;
+        if (action==='SEER_CHECK') g.action='';
+        paintSeats();
+      }
+    });
+  };
   $('#heal').onclick=()=>run(async()=>{
     const g=game;
     await send('WITCH_SAVE');
@@ -380,10 +394,12 @@ async function play(state) {
     if(key!==g.key){
       g.selected='';
       $('#receipt').textContent='';
-      g.channel=(phase==='NIGHT' && g.role==='WOLF' && alive)?'wolves':'public';
-      $('#chat input').value='';
+      if(phase!==g.phase) {
+        g.channel=(phase==='NIGHT' && g.role==='WOLF' && alive)?'wolves':'public';
+        $('#chat input').value='';
+      }
     }
-    if(!alive) g.channel='public';
+    if(!alive) {g.channel='public';$('#chat input').value='';}
     if(g.seen===key || (witch && witch[2]==='0')) action='';
     Object.assign(g,{phase,round,players,key,alive,action});
     document.body.className=phase==='NIGHT'?'night':'day';
@@ -406,14 +422,48 @@ async function play(state) {
     chatView();
     await readChat(g,g.channel);
   } catch(e) {
-    if(poll!==play) return;
+    if(poll!==play||game!==g) return;
     if(e.message==='GAME_NOT_STARTED') return waiting();
     if(!['WRONG_PHASE','WRONG_STAGE','NOT_ALIVE'].includes(e.message)) throw e;
   }
 }
-async function finish() {
-  const winner=(await send('RESULT')).split(' ')[2];
-  poll=null;
-  screen.innerHTML=`<section class="panel"><h2>${winner==='VILLAGE'?'Dân làng':'Ma Sói'} thắng</h2><button id="leave">Rời phòng</button></section>`;
+function setResultHost(info) {
+  host=info.split(' ').slice(5).some(token=>token.startsWith(user+':1:'));
+  $('#again').hidden=!host;
+  $('#resultHint').textContent=host?'Chơi lại sẽ đưa mọi người về phòng chờ.':'Chờ chủ phòng mở lại ván hoặc rời phòng.';
+}
+async function watchResults() {
+  try {
+    await send('STATE');
+    const info=await send('ROOM_INFO');
+    if(poll===watchResults) setResultHost(info);
+  } catch(e) {
+    if(poll!==watchResults) return;
+    if(e.message==='GAME_NOT_STARTED') return waiting();
+    throw e;
+  }
+}
+async function finish(snapshot) {
+  const g=game;
+  const [result,reveal,info]=await Promise.all([send('RESULT'),send('REVEAL'),send('ROOM_INFO')]);
+  if(poll!==play || game!==g) return;
+  const village=result==='OK RESULT VILLAGE', revealed=roster(reveal);
+  const won=role=>village===(role!=='WOLF');
+  document.body.className=village?'day':'night';
+  screen.innerHTML=`<section class="panel outcome">
+    <div class="ornament">Phòng #${roomId} · Vòng ${snapshot.round}</div>
+    <h2>${village?'Dân làng chiến thắng':'Ma Sói chiến thắng'}</h2>
+    <p>${won(g.role)?'Bạn đã thắng cùng đồng đội.':'Phe của bạn đã thua ván này.'}</p>
+    <div class="reveals">${snapshot.players.map(p=>{
+      const role=revealed.get(p.id);
+      return `<article class="${won(role)?'winner':''}"><i class="portrait ${role}"></i>
+        <div><b>${escape(p.name)}${p.id===g.me?' (Bạn)':''}</b>
+        <strong>${roles[role][0]}</strong><small>${p.alive?'Còn sống':'Đã loại'}</small></div></article>`;
+    }).join('')}</div>
+    <div class="row"><button id="leave">Rời phòng</button><button id="again" class="primary" hidden>Chơi lại</button></div>
+    <p id="resultHint"></p></section>`;
   $('#leave').onclick=leave;
+  $('#again').onclick=()=>run(async()=>{await send('REMATCH'); await waiting();});
+  setResultHost(info);
+  poll=watchResults;
 }

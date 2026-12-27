@@ -6,6 +6,7 @@ export class Link {
     this.pending = [];
     this.socket = new WebSocket(url);
     this.socket.onmessage = ({data}) => {
+      if (typeof data !== 'string') return this.socket.close();
       const next = this.pending.shift();
       if (!next) return this.socket.close();
       clearTimeout(next.timer);
@@ -22,7 +23,7 @@ export class Link {
   }
   command(line) {
     if (this.socket.readyState !== 1) return Promise.reject(new GameError('DISCONNECTED'));
-    if (/[\r\n\0]/.test(line) || new TextEncoder().encode(line).length > 1024)
+    if (/[\x00-\x08\x0a-\x1f\x7f]/.test(line) || new TextEncoder().encode(line).length > 1024)
       return Promise.reject(new GameError('INVALID_ARGUMENTS'));
     return new Promise((resolve,reject) => {
       const timer = setTimeout(() => this.socket.close(), 15000);
