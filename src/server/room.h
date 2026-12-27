@@ -17,7 +17,13 @@ typedef struct {
     ww_message entries[WW_CHAT_SIZE];
 } ww_chat;
 typedef struct {
-    unsigned id, mode, count;
+    unsigned id, mode, count; /* count tracks real TCP sessions only */
+    int solo;
+    struct {
+        uint32_t seed;
+        ww_role checked[WW_ROOM_PLAYERS]; /* private to the one bot Seer */
+        int suspicion[WW_ROOM_PLAYERS];
+    } bots;
     size_t slots[WW_ROOM_PLAYERS];
     int ready[WW_ROOM_PLAYERS];
     int64_t member_ids[WW_ROOM_PLAYERS];
@@ -31,6 +37,7 @@ typedef struct {
     unsigned next_id;
     uint64_t now_ms, actions_ms, witch_ms, hunter_ms, discussion_ms, vote_ms;
 } ww_lobby;
+void ww_room_bot_chat(ww_room *r, unsigned seat, int pack, const char *text);
 void ww_lobby_init(ww_lobby *l);
 void ww_lobby_tick(ww_lobby *l, uint64_t now_ms);
 void ww_room_leave(ww_lobby *l, size_t slot);

@@ -181,3 +181,18 @@ dialog p{margin-top:13px;font-size:15px}
 #resultHint{margin-top:14px}
 .seat:active{transform:translate(-50%,-50%)}
 @media(max-width:570px){.seat:active{transform:none}.reveals{gap:8px}}
+
+/* Private practice room */
+.training{background:linear-gradient(110deg,#161c32fa,#1f1a2edd),url(../images/village.webp) center 40%/cover;border-color:#c19f70a3}
+.training .row{gap:12px;flex-wrap:wrap}
+.training .row>div{flex:1 1 172px}
+.training h3{margin:0 0 4px;color:var(--gold)}
+.training p{font-size:14px}
+.training select{width:auto;max-width:100%;margin:0;flex:1 1 190px;padding:12px}
+.training button{flex:0 0 auto}
+#nextStep{color:var(--gold);border-color:#b88e59;background:#251f27}
+#nextStep:enabled:hover{background:#443443}
+@media(max-width:630px){
+ .training .row{display:grid;grid-template-columns:minmax(0,1fr)}
+ .training select,.training button{width:100%}
+}

@@ -125,7 +125,8 @@ const modeLimits = [null,[6,8],[8,12],[10,12]];
 const modes = [1,2,3].map(m => `<option value="${m}">${m} Sói · ${modeLimits[m].join('–')} người</option>`).join('');
 const escape = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;')
   .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-let roomId, host, pendingRefresh;
+let roomId, host, pendingRefresh, solo=false;
+const soloModes=[1,2,3].map(m=>`<option value="${m}">${m} Sói · Bạn + ${modeLimits[m][0]-1} bot</option>`).join('');
 async function refresh() {
   if (!poll || busy || pendingRefresh || !connected) return;
   const current = poll;
@@ -144,15 +145,22 @@ function update(selector, markup) {
 }
 async function lobby() {
   game=null;
+  solo=false;
   document.body.className = 'inside';
   roomId = '';
   host = false;
   screen.innerHTML = `
     <div class="heading row"><h2>Sảnh làng</h2><span class="push username">${escape(user)}</span><button id="logout">Đăng xuất</button></div>
     <div class="columns">
+      <div class="stack">
+      <section class="panel training"><div class="row">
+        <div><h3>Chơi với bot</h3><p>Phòng riêng · Một người chơi</p></div>
+        <select id="soloMode" aria-label="Chế độ chơi với bot">${soloModes}</select>
+        <button id="solo" class="primary">Chơi với bot</button>
+      </div></section>
       <section class="panel"><div class="row"><h3>Danh sách phòng</h3><button class="push" id="refresh">Làm mới</button></div>
         <div id="rooms"></div>
-      </section>
+      </section></div>
       <aside class="stack">
         <form id="create" class="panel"><h3>Tạo phòng</h3><label>Chế độ<select id="mode">${modes}</select></label>
           <button class="primary">Tạo phòng</button></form>
@@ -160,6 +168,7 @@ async function lobby() {
       </aside>
     </div>`;
   $('#logout').onclick = () => run(logout);
+  $('#solo').onclick = () => enterRoom('SOLO '+$('#soloMode').value);
   $('#refresh').onclick = refresh;
   $('#create').onsubmit = e => {e.preventDefault(); enterRoom('ROOM_CREATE '+$('#mode').value);};
   $('#join').onsubmit = e => {e.preventDefault(); enterRoom('ROOM_JOIN '+$('#code').value);};
@@ -181,6 +190,7 @@ async function listRooms() {
 function enterRoom(cmd) {
   run(async () => {
     roomId = (await send(cmd)).split(' ')[2];
+    solo=cmd.startsWith('SOLO ');
     await waiting();
   });
 }
@@ -191,9 +201,9 @@ async function waiting() {
   game=null;
   document.body.className='inside';
   screen.innerHTML = `
-    <div class="row heading"><h2>Phòng #${roomId}</h2><button class="push" id="leave">Rời phòng</button></div>
+    <div class="row heading"><h2>${solo?'Phòng tập':'Phòng'} #${roomId}</h2><button class="push" id="leave">Rời phòng</button></div>
     <div class="columns"><section class="panel"><h3 id="count">Người chơi</h3><div id="players"></div></section>
-      <aside class="panel stack"><label>Chế độ<select id="mode">${modes}</select></label>
+      <aside class="panel stack"><label>Chế độ<select id="mode">${solo?soloModes:modes}</select></label>
         <p id="hint"></p><button class="primary" id="ready" disabled>Sẵn sàng</button>
         <button id="start" hidden>Bắt đầu ván</button></aside></div>`;
   $('#leave').onclick=leave;
@@ -201,6 +211,8 @@ async function waiting() {
     try { await send(cmd); }
     finally { if (poll===roomInfo) await roomInfo(); }
   });
+  $('#ready').hidden=solo;
+  if(solo) $('#start').className='primary';
   $('#ready').onclick=() => act($('#ready').dataset.action);
   $('#start').onclick=() => act('START');
   $('#mode').onchange=() => act('ROOM_MODE '+$('#mode').value);
@@ -217,7 +229,7 @@ async function roomInfo() {
   const allReady=people.every(p=>p[2]==='1');
   $('#mode').disabled=!host;
   if(document.activeElement!==$('#mode') || !host || busy) $('#mode').value=mode;
-  $('#count').textContent=`Người chơi · ${people.length}/${max}`;
+  $('#count').textContent=`Người chơi · ${people.length}/${solo?min:max}`;
   update('#players',people.map(([name,h,r])=>`<div class="row room">
     <span class="avatar">${name[0].toUpperCase()}</span><span class="username">${escape(name)}${name===user?' (Bạn)':''}</span>
     ${h==='1'?'<strong>Chủ phòng</strong>':''}<span class="push ${r==='1'?'green':''}">${r==='1'?'Sẵn sàng':'Đang chờ'}</span></div>`).join(''));
@@ -226,7 +238,7 @@ async function roomInfo() {
   $('#ready').textContent=ready?'Hủy sẵn sàng':'Sẵn sàng';
   $('#start').hidden=!host;
   $('#start').disabled=people.length<min || !allReady;
-  $('#hint').textContent=people.length<min?`Cần thêm ${min-people.length} người để bắt đầu.`:
+  $('#hint').textContent=solo?'Các bot đã sẵn sàng. Bạn có thể chuyển lượt sớm trong ván.':people.length<min?`Cần thêm ${min-people.length} người để bắt đầu.`:
     !allReady?'Tất cả người chơi cần sẵn sàng.':host?'Có thể bắt đầu ván.':'Chờ chủ phòng bắt đầu.';
   try {
     const state=await send('STATE');
@@ -236,12 +248,14 @@ async function roomInfo() {
 
 import {roster,parseState,skillFor,canPick,parseChat} from './play.js';
 Object.assign(errors,{
+  UNKNOWN_COMMAND:'Hãy biên dịch và khởi động lại server C với bản M7.',
+  SOLO_ONLY:'Chỉ dùng được trong phòng tập.',
   WRONG_PHASE:'Đã chuyển giai đoạn.', WRONG_STAGE:'Đã hết lượt hành động.',
   WRONG_ROLE:'Vai của bạn không thể thực hiện hành động này.',
   NOT_ALIVE:'Bạn đã bị loại.', INVALID_TARGET:'Mục tiêu không hợp lệ.',
   ALREADY_USED:'Bạn đã dùng kỹ năng này.', REPEAT_GUARD:'Không thể bảo vệ cùng người hai đêm liên tiếp.'
 });
-const labels={WOLF_TARGET:'Cắn',SEER_CHECK:'Soi',GUARD_TARGET:'Bảo vệ',WITCH_POISON:'Đầu độc',
+const labels={SUSPECT:'Nêu nghi vấn',WOLF_TARGET:'Cắn',SEER_CHECK:'Soi',GUARD_TARGET:'Bảo vệ',WITCH_POISON:'Đầu độc',
   HUNTER_SHOT:'Bắn',VOTE:'Bỏ phiếu loại'};
 const phases={ACTIONS:'Đêm xuống',WITCH:'Lượt Phù thủy',HUNTER:'Lượt Thợ săn',
   DAY_HUNTER:'Lượt Thợ săn',DAY_DISCUSSION:'Thảo luận',DAY_VOTE:'Bỏ phiếu'};
@@ -255,7 +269,8 @@ async function startGame(state) {
   if(poll!==roomInfo) return;
   game={names,me,role,team,channel:'public',cursor:{public:'0',wolves:'0'},lines:{public:[],wolves:[]},
     selected:'',key:'',intel:[],action:'',phase:'',guard:'',guardRound:0};
-  screen.innerHTML=`<div class="row heading"><h3>Phòng #${roomId}</h3><span class="username push">${escape(user)}</span><button id="leave">Rời phòng</button></div>
+  screen.innerHTML=`<div class="row heading"><h3>${solo?'Phòng tập':'Phòng'} #${roomId}</h3><span class="username push">${escape(user)}</span>
+    <button id="nextStep" hidden>Chuyển lượt →</button><button id="leave">Rời phòng</button></div>
     <div class="tabletop">
       <section class="panel identity">
         <button id="flip" aria-pressed="false" aria-label="Hiện hoặc ẩn vai của bạn"><i class="cardback"></i></button>
@@ -271,6 +286,20 @@ async function startGame(state) {
       </section>
     </div>`;
   $('#leave').onclick=()=>{if(confirm('Rời phòng sẽ mất quyền quay lại ván này. Rời phòng?')) leave();};
+  $('#nextStep').onclick=()=>{
+    const key=game.key;
+    if(!solo || !key) return;
+    if(game.selected && !confirm('Bạn chưa xác nhận mục tiêu. Vẫn chuyển lượt?')) return;
+    run(async()=>{
+      if(poll!==play || key!==game.key) return;
+      $('#nextStep').disabled=true;
+      try { await send('SOLO_NEXT '+key); }
+      finally {
+        if(poll===play) await play();
+        if(poll===play) $('#nextStep').disabled=false;
+      }
+    });
+  };
   $('#flip').onclick=()=>{
     game.visible=!game.visible;
     $('#flip').setAttribute('aria-pressed',String(game.visible));
@@ -290,8 +319,16 @@ async function startGame(state) {
     return run(async()=>{
       if(g!==game || key!==g.key) return;
       if (!action || !id) return;
-      const reply=await send(action+' '+id);
       const name=g.names.get(id);
+      if(action==='SUSPECT'){
+        await send('CHAT Tôi nghi @'+name);
+        g.selected='';
+        $('#receipt').textContent='Đã nêu nghi vấn. Hãy bỏ phiếu ở lượt sau.';
+        paintSeats();
+        await readChat(g,'public');
+        return;
+      }
+      const reply=await send(action+' '+id);
       if (action==='SEER_CHECK') {
         g.intel.push(`${name} thuộc phe ${reply==='OK SEER WOLF'?'Sói':'Dân'}.`);
         g.seen=key;
@@ -388,10 +425,12 @@ async function play(state) {
     if (phase!=='NIGHT' && step!==phase) return;
     const alive=players.find(p=>p.id===g.me).alive;
     let action=skillFor(phase,step,g.role,alive), witch;
+    if(solo && phase==='DAY_DISCUSSION' && alive) action='SUSPECT';
     if(action==='WITCH_POISON') witch=(await send('WITCH_INFO')).split(' ').slice(2);
     if(poll!==play||g!==game) return;
     const key=round+'-'+step;
     if(key!==g.key){
+      $('#nextStep').hidden=!solo;
       g.selected='';
       $('#receipt').textContent='';
       if(phase!==g.phase) {
@@ -417,6 +456,8 @@ async function play(state) {
       $('#heal').hidden=id==='0'||canSave==='0'||g.saved===true;
       $('#heal').textContent='Cứu '+(g.names.get(id)||'');
     }
+    if(action==='SUSPECT') hint='Chọn người để nêu nghi vấn trong chat. Bot sẽ cân nhắc khi bỏ phiếu.';
+    if(solo && action==='WOLF_TARGET' && g.team.length>1) hint='Chọn nạn nhân. Các Sói máy sẽ theo bạn.';
     $('#prompt').textContent=hint;
     paintSeats();
     chatView();
@@ -430,7 +471,7 @@ async function play(state) {
 function setResultHost(info) {
   host=info.split(' ').slice(5).some(token=>token.startsWith(user+':1:'));
   $('#again').hidden=!host;
-  $('#resultHint').textContent=host?'Chơi lại sẽ đưa mọi người về phòng chờ.':'Chờ chủ phòng mở lại ván hoặc rời phòng.';
+  $('#resultHint').textContent=solo?'Bạn có thể đổi số Sói ở phòng chờ trước ván mới.':host?'Chơi lại sẽ đưa mọi người về phòng chờ.':'Chờ chủ phòng mở lại ván hoặc rời phòng.';
 }
 async function watchResults() {
   try {

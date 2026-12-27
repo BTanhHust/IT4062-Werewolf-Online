@@ -4,8 +4,8 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Werror
 BIN := bin
 COMMON := src/common/framing.c src/common/protocol.c
-ROOM := src/server/room.c
-ROOM_HEADERS := src/server/room.h
+ROOM := src/server/room.c src/server/bots.c
+ROOM_HEADERS := src/server/room.h src/server/bots.h
 GAME := src/server/game.c
 GAME_HEADERS := src/server/game.h
 AUTH := src/server/accounts.c src/server/session.c src/server/auth_command.c
@@ -62,7 +62,7 @@ coverage:
 	./coverage/test_room
 	$(CC) $(CPPFLAGS) -std=c11 -Wall -Wextra -Wpedantic -Werror -O0 -g --coverage $(abspath tests/unit/test_game.c) $(abspath $(GAME)) -o coverage/test_game $(CRYPTO_LIBS)
 	./coverage/test_game
-	cd coverage && gcov -b test_common-framing.gcno test_common-protocol.gcno test_accounts-accounts.gcno test_accounts-session.gcno test_accounts-auth_command.gcno test_room-room.gcno test_game-game.gcno
+	cd coverage && gcov -b test_common-framing.gcno test_common-protocol.gcno test_accounts-accounts.gcno test_accounts-session.gcno test_accounts-auth_command.gcno test_room-room.gcno test_room-bots.gcno test_game-game.gcno
 
 clean:
 	rm -rf $(BIN) coverage

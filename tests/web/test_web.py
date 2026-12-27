@@ -61,6 +61,59 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(.05)
         self.fail(f"Timeout waiting for {phase}, last reply {reply}")
 
+    async def test_solo(self):
+        ws = await self.client.ws_connect("/ws", origin=self.origin)
+        self.addAsyncCleanup(ws.close)
+        observer = await self.client.ws_connect("/ws", origin=self.origin)
+        self.addAsyncCleanup(observer.close)
+        for client, name in [(ws, "Solo"), (observer, "Other")]:
+            await self.expect(client, f"REGISTER {name} DemoPass123!", f"OK REGISTERED {name}")
+            await self.expect(client, f"LOGIN {name} DemoPass123!", f"OK LOGGED_IN {name}")
+        await self.expect(ws, "SOLO 1", "OK ROOM 1")
+        await self.expect(observer, "ROOM_LIST", "OK ROOMS")
+        await self.expect(observer, "ROOM_JOIN 1", "ERR ROOM_NOT_FOUND")
+        await self.expect(observer, "ROOM_CREATE 2", "OK ROOM 2")
+        await self.expect(observer, "SOLO_NEXT 1-ACTIONS", "ERR SOLO_ONLY")
+        for mode, count in [(1, 6), (2, 8), (3, 10)]:
+            await self.expect(ws, f"ROOM_MODE {mode}", "OK MODE_CHANGED")
+            info = (await self.request(ws, "ROOM_INFO")).split()
+            self.assertEqual(info[2:6], ["1", str(mode), str(count), "Solo:1:1"])
+            self.assertEqual(len(info[6:]), count-1)
+            self.assertTrue(all(bot.endswith(".bot:0:1") for bot in info[6:]))
+            await self.expect(ws, "START", "OK GAME_STARTED")
+            await self.expect(ws, "REVEAL", "ERR WRONG_PHASE")
+            role = (await self.request(ws, "ROLE")).split()[2]
+            pack = (await self.request(ws, "WOLF_TEAM")).split()[2:] if role == "WOLF" else []
+            if mode == 1:
+                await self.wait_for(ws, "NIGHT_INFO", "WITCH")
+                await self.expect(ws, "SOLO_NEXT 1-ACTIONS", "ERR WRONG_STAGE")
+            for _ in range(150):
+                state = (await self.request(ws, "STATE")).split()
+                phase, day = state[3:5]
+                alive = [p.split(":")[0] for p in state[5:] if p.endswith(":1:1")]
+                if phase == "GAME_OVER":
+                    break
+                step = phase
+                if phase == "NIGHT":
+                    step = (await self.request(ws, "NIGHT_INFO")).split()[2]
+                    if step == "ACTIONS" and "1" in alive and pack:
+                        target = next(x for x in alive if x not in pack)
+                        await self.expect(ws, f"WOLF_TARGET {target}", "OK SKILL_ACCEPTED")
+                if phase == "DAY_DISCUSSION":
+                    self.assertTrue((await self.request(ws, "CHAT_READ 0")).startswith("OK MESSAGE "))
+                await self.expect(ws, f"SOLO_NEXT {day}-{step}", "OK ADVANCED")
+            else:
+                self.fail("Solo did not finish")
+            self.assertIn(await self.request(ws, "RESULT"), ("OK RESULT VILLAGE", "OK RESULT WOLVES"))
+            reveal = (await self.request(ws, "REVEAL")).split()[2:]
+            self.assertEqual(sum(x.endswith(":WOLF") for x in reveal), mode)
+            self.assertEqual(len(reveal), count)
+            await self.expect(ws, "REMATCH", "OK LOBBY")
+            await self.expect(ws, "STATE", "ERR GAME_NOT_STARTED")
+        await self.expect(ws, "ROOM_LEAVE", "OK LEFT_ROOM")
+        await self.expect(ws, "ROOM_JOIN 2", "OK ROOM 2")
+        await self.expect(observer, "ROOM_INFO", "OK ROOM_INFO 2 2 2 Other:1:0 Solo:0:0")
+
     async def test_game_and_rematch(self):
         group = []
         for i in range(6):
