@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Werewolf Online · Kiểm tra kết nối</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0d1420;color:#f4f0e9;min-height:100vh;display:grid;place-items:center;font:16px/1.6 system-ui,sans-serif;padding:22px}
+main{width:min(100%,520px)}
+header{display:flex;align-items:center;gap:12px;color:#eec38e;letter-spacing:.15em;text-transform:uppercase;font-size:12px;font-weight:650}
+.moon{display:block;width:28px;height:28px;border-radius:50%;background:#f1c591;position:relative}
+.moon:after{content:"";position:absolute;left:8px;top:-3px;height:24px;width:24px;border-radius:50%;background:#0d1420}
+h1{font:normal clamp(30px,7vw,43px)/1.15 Georgia,serif;margin:23px 0}
+section{border:1px solid #364153;border-radius:15px;background:#151f2d;padding:18px 21px;margin:20px 0}
+div{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;flex-wrap:wrap}
+div+div{border-top:1px solid #303949}
+span{color:#bac5d6}
+b{font:500 15px/1.5 monospace;color:#d5dbe7}
+.good{color:#8ae2bc}.bad{color:#ffae91}
+p{margin:0 0 18px;color:#c1ccde;min-height:3.2em}
+button{font:600 15px system-ui;padding:12px 22px;border:0;border-radius:9px;background:#f1c591;color:#171717;cursor:pointer}
+button:hover{background:#ffdbad}button:disabled{opacity:.6}
+</style>
+<main>
+<header><i class="moon"></i>Werewolf Online</header>
+<h1>Kiểm tra kết nối</h1>
+<section>
+<div><span>WebSocket</span><b id="socket">Đang mở…</b></div>
+<div><span>Máy chủ trò chơi</span><b id="server">Chờ phản hồi</b></div>
+<div><span>Thời gian phản hồi</span><b id="delay">—</b></div>
+</section>
+<p id="message" role="status">Đang gửi PING đến máy chủ C…</p>
+<button id="retry" type="button">Kiểm tra lại</button>
+</main>
+<script>
+const get = id => document.getElementById(id);
+function show(id, value, state = "") {
+  get(id).textContent = value;
+  get(id).className = state;
+}
+function check() {
+  get("retry").disabled = true;
+  show("socket","Đang mở…");
+  show("server","Chờ phản hồi");
+  show("delay","—");
+  show("message","Đang gửi PING đến máy chủ C…");
+  const ws = new WebSocket("ws://" + location.host + "/ws");
+  let start, done = false;
+  const timer = setTimeout(() => finish(false), 6000);
+  function finish(ok) {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    if (start === undefined) show("socket","Không kết nối","bad");
+    show("server",ok ? "OK PONG" : "Không phản hồi",ok ? "good" : "bad");
+    if (ok) show("delay",(performance.now()-start).toFixed(1)+" ms");
+    show("message",ok ? "Trình duyệt đã nhận được phản hồi từ máy chủ C qua WebSocket và TCP."
+      : "Kiểm tra máy chủ C và gateway trong hai cửa sổ Terminal rồi thử lại.");
+    get("retry").disabled = false;
+    ws.close();
+  }
+  ws.onopen = () => {
+    show("socket","Đã mở","good");
+    start = performance.now();
+    ws.send("PING");
+  };
+  ws.onmessage = event => finish(event.data === "OK PONG");
+  ws.onclose = ws.onerror = () => finish(false);
+}
+get("retry").onclick = check;
+check();
+</script>
+</html>

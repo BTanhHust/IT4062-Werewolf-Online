@@ -66,3 +66,11 @@ coverage:
 
 clean:
 	rm -rf $(BIN) coverage
+
+.PHONY: gateway gateway-test
+gateway:
+	python3 gateway/bridge.py
+
+gateway-test: all
+	python3 tests/unit/test_gateway.py
+	python3 tests/integration/test_gateway.py

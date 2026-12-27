@@ -4,7 +4,14 @@ Project cuối kỳ môn Thực hành Lập trình mạng (IT4062), nhóm 17.
 
 Mục tiêu: xây dựng trò chơi Ma Sói trực tuyến nhiều người chơi theo mô hình client–server, sử dụng TCP socket tự định nghĩa và server C chạy trên Linux/WSL2.
 
-> M4.4 đã chạy được một ván qua TCP, gồm phân vai, kỹ năng, chat, biểu quyết, tính kết quả và chơi lại. Gateway, web, lưu lịch sử trận và load test vẫn đang chờ triển khai.
+> M5 đã có gateway WebSocket và trang kiểm tra kết nối. Đã chơi được một ván qua giao thức TCP. Giao diện chơi trên web, lưu lịch sử trận và load test vẫn đang chờ triển khai.
+
+## Kiểm tra gateway
+
+Trên Ubuntu/WSL, cài `sudo apt install -y python3-aiohttp` rồi chạy
+`make gateway-test`. Chạy `./bin/werewolf_server` và `make gateway`
+trong hai terminal riêng. Mở http://127.0.0.1:8080/check để thử PING.
+Xem [hướng dẫn gateway](docs/GATEWAY.md) để đổi cổng và xử lý lỗi.
 
 Để chạy riêng kịch bản 6 client tự chơi hai vòng sau khi biên dịch, dùng
 `python3 tests/integration/test_room.py RoomTests.test_day_cycle_and_rematch`.
