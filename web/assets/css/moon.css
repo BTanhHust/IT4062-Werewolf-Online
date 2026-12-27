@@ -83,3 +83,24 @@ dialog p{margin-top:13px;font-size:15px}
  .login label{margin-top:12px}.switch{margin-top:16px}dialog{padding:20px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* Lobby */
+.inside:after{background:linear-gradient(135deg,#090b1bb3,#0a1020de)}
+.heading{margin-bottom:22px;flex-wrap:wrap}
+.push{margin-left:auto}
+.username{overflow-wrap:anywhere;min-width:0}
+.columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,32%);gap:22px;align-items:start}
+.stack{display:flex;flex-direction:column;gap:20px}
+.stack form button{width:100%;margin-top:20px}
+.stack h3{margin-bottom:20px}
+.room{border-top:1px solid var(--line);padding:16px 0;flex-wrap:wrap;font-size:15px}
+.room:last-child{padding-bottom:0}
+#rooms,#players{margin-top:20px}
+.empty{min-height:270px;text-align:center;display:grid;justify-items:center;align-content:center;gap:10px}
+.empty .moon{width:55px;height:55px;margin-bottom:15px}
+.green{color:var(--mint)}
+.avatar{border:1px solid var(--line);background:#242a42;color:var(--gold);border-radius:50%;display:grid;place-items:center;font:22px var(--serif);width:38px;height:38px}
+@media(max-width:800px){
+ .columns{grid-template-columns:1fr}.empty{min-height:130px}.empty .moon{display:none}
+ .room,.heading{gap:9px;font-size:14px}.room button{padding:8px 12px}
+}

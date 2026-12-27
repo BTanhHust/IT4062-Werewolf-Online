@@ -110,7 +110,122 @@ async function logout() {
   await send('LOGOUT');
   auth();
 }
+
+Object.assign(errors,{
+  ROOM_NOT_FOUND:'Phòng không còn tồn tại.',ROOM_FULL:'Phòng đã đầy.',
+  ROOM_LIMIT:'Máy chủ đang có đủ 16 phòng.',GAME_IN_PROGRESS:'Phòng đã bắt đầu ván.',
+  NOT_ENOUGH_PLAYERS:'Phòng chưa đủ người.',NOT_ALL_READY:'Cần tất cả người chơi sẵn sàng.',
+  NOT_HOST:'Chỉ chủ phòng được thực hiện.',NOT_IN_ROOM:'Bạn đã rời phòng.'
+});
+const modeLimits = [null,[6,8],[8,12],[10,12]];
+const modes = [1,2,3].map(m => `<option value="${m}">${m} Sói · ${modeLimits[m].join('–')} người</option>`).join('');
+const escape = text => String(text).replaceAll('&','&amp;').replaceAll('<','&lt;')
+  .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
+let roomId, host, refreshing = false;
+async function refresh() {
+  if (!poll || refreshing || !connected) return;
+  const current = poll;
+  refreshing = true;
+  try {await current();}
+  catch(e) { if (poll===current) notice(describe(e)); }
+  finally {refreshing=false;}
+}
+setInterval(() => { if (!busy) refresh(); }, 1000);
+function update(selector, markup) {
+  const node = $(selector);
+  if (node && node._last !== markup) {
+    node.innerHTML = markup;
+    node._last = markup;
+  }
+}
 async function lobby() {
-  screen.innerHTML = '<section class="panel lost"><h2>Chào '+user+'</h2><button id="logout">Đăng xuất</button></section>';
+  document.body.className = 'inside';
+  roomId = '';
+  host = false;
+  screen.innerHTML = `
+    <div class="heading row"><h2>Sảnh làng</h2><span class="push username">${escape(user)}</span><button id="logout">Đăng xuất</button></div>
+    <div class="columns">
+      <section class="panel"><div class="row"><h3>Danh sách phòng</h3><button class="push" id="refresh">Làm mới</button></div>
+        <div id="rooms"></div>
+      </section>
+      <aside class="stack">
+        <form id="create" class="panel"><h3>Tạo phòng</h3><label>Chế độ<select id="mode">${modes}</select></label>
+          <button class="primary">Tạo phòng</button></form>
+        <form id="join" class="panel"><label>Vào bằng mã phòng<input inputmode="numeric" maxlength="10" pattern="[0-9]+" id="code" placeholder="Nhập mã phòng" required></label><button>Vào phòng</button></form>
+      </aside>
+    </div>`;
   $('#logout').onclick = () => run(logout);
+  $('#refresh').onclick = refresh;
+  $('#create').onsubmit = e => {e.preventDefault(); enterRoom('ROOM_CREATE '+$('#mode').value);};
+  $('#join').onsubmit = e => {e.preventDefault(); enterRoom('ROOM_JOIN '+$('#code').value);};
+  $('#rooms').onclick = e => {
+    if (e.target.dataset.join) enterRoom('ROOM_JOIN '+e.target.dataset.join);
+  };
+  poll = listRooms;
+  await listRooms();
+}
+async function listRooms() {
+  const data = (await send('ROOM_LIST')).split(' ').slice(2);
+  if (poll !== listRooms) return;
+  update('#rooms',data.map(entry => {
+    const [id,m,count] = entry.split(':'), max = modeLimits[m][1];
+    return `<div class="row room"><strong>Phòng #${id}</strong><span>${m} Sói</span><span>${count}/${max}</span>
+      <button class="push" data-join="${id}" ${+count>=max?'disabled':''}>${+count>=max?'Đã đầy':'Tham gia'}</button></div>`;
+  }).join('') || '<div class="empty"><span class="moon"></span><h3>Chưa có phòng nào</h3><p>Tạo phòng để mời bạn bè cùng chơi.</p></div>');
+}
+function enterRoom(cmd) {
+  run(async () => {
+    roomId = (await send(cmd)).split(' ')[2];
+    await waiting();
+  });
+}
+function leave() {
+  run(async () => { await send('ROOM_LEAVE'); await lobby(); });
+}
+async function waiting() {
+  document.body.className='inside';
+  screen.innerHTML = `
+    <div class="row heading"><h2>Phòng #${roomId}</h2><button class="push" id="leave">Rời phòng</button></div>
+    <div class="columns"><section class="panel"><h3 id="count">Người chơi</h3><div id="players"></div></section>
+      <aside class="panel stack"><label>Chế độ<select id="mode">${modes}</select></label>
+        <p id="hint"></p><button class="primary" id="ready" disabled>Sẵn sàng</button>
+        <button id="start" hidden>Bắt đầu ván</button></aside></div>`;
+  $('#leave').onclick=leave;
+  const act = cmd => run(async () => { await send(cmd); await roomInfo(); });
+  $('#ready').onclick=() => act($('#ready').dataset.action);
+  $('#start').onclick=() => act('START');
+  $('#mode').onchange=() => act('ROOM_MODE '+$('#mode').value);
+  poll=roomInfo;
+  await roomInfo();
+}
+async function roomInfo() {
+  const info=(await send('ROOM_INFO')).split(' ');
+  if (poll!==roomInfo || info[2]!==roomId) return;
+  const mode=info[3], people=info.slice(5).map(item=>item.split(':'));
+  const mine=people.find(p=>p[0]===user);
+  host=mine[1]==='1';
+  const ready=mine[2]==='1', [min,max]=modeLimits[mode];
+  const allReady=people.every(p=>p[2]==='1');
+  $('#mode').disabled=!host;
+  if(document.activeElement!==$('#mode') || !host) $('#mode').value=mode;
+  $('#count').textContent=`Người chơi · ${people.length}/${max}`;
+  update('#players',people.map(([name,h,r])=>`<div class="row room">
+    <span class="avatar">${name[0].toUpperCase()}</span><span class="username">${escape(name)}${name===user?' (Bạn)':''}</span>
+    ${h==='1'?'<strong>Chủ phòng</strong>':''}<span class="push ${r==='1'?'green':''}">${r==='1'?'Sẵn sàng':'Đang chờ'}</span></div>`).join(''));
+  $('#ready').disabled=false;
+  $('#ready').dataset.action=ready?'UNREADY':'READY';
+  $('#ready').textContent=ready?'Hủy sẵn sàng':'Sẵn sàng';
+  $('#start').hidden=!host;
+  $('#start').disabled=people.length<min || !allReady;
+  $('#hint').textContent=people.length<min?`Cần thêm ${min-people.length} người để bắt đầu.`:
+    !allReady?'Tất cả người chơi cần sẵn sàng.':host?'Có thể bắt đầu ván.':'Chờ chủ phòng bắt đầu.';
+  try {
+    const state=await send('STATE');
+    if(poll===roomInfo) await startGame(state);
+  } catch(e) {if(e.message!=='GAME_NOT_STARTED') throw e;}
+}
+async function startGame() {
+  poll=null;
+  screen.innerHTML='<section class="panel"><h2>Ván đã bắt đầu</h2><button id="leave">Rời phòng</button></section>';
+  $('#leave').onclick=leave;
 }
