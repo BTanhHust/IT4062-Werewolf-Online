@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b101e">
+<title>Ma Sói · Làng Trăng Đỏ</title>
+<link rel="stylesheet" href="/assets/css/moon.css">
+<script type="module" src="/assets/js/app.js"></script>
+</head>
+<body class="welcome">
+<header>
+  <div class="seal"><span class="moon"></span><span>Làng Trăng Đỏ</span></div>
+  <nav><span id="status" role="status">Đang kết nối…</span><button id="help">Luật chơi</button></nav>
+</header>
+<main id="screen"></main>
+<div id="notice" role="status" hidden></div>
+<dialog id="guide" aria-labelledby="guide-title">
+  <form method="dialog"><button aria-label="Đóng" class="close">×</button></form>
+  <h2 id="guide-title">Luật chơi</h2>
+  <p>Đêm xuống, Sói chọn nạn nhân. Ban ngày, cả làng thảo luận rồi bỏ phiếu. Nếu hòa phiếu, không ai bị loại.</p>
+  <p>Dân thắng khi hết Sói. Sói thắng khi số Sói sống ít nhất bằng số người phe Dân còn sống.</p>
+  <div id="rules"></div>
+</dialog>
+<noscript>Hãy bật JavaScript để vào làng.</noscript>
+</body>
+</html>
