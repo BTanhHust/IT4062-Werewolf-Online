@@ -50,3 +50,6 @@ dist/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Regenerated local load-test measurements
+/reports/load/

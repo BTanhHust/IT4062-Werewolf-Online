@@ -82,3 +82,10 @@ gateway:
 gateway-test: all
 	python3 tests/unit/test_gateway.py
 	python3 tests/integration/test_gateway.py
+
+.PHONY: load-test load-unit
+LOAD_REQUESTS ?= 1000
+load-unit:
+	python3 tests/load/test_load.py
+load-test: all load-unit
+	python3 tests/load/run_load.py --requests $(LOAD_REQUESTS)
