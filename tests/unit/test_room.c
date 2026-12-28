@@ -22,6 +22,7 @@ static void test_solo(void) {
     CHECK(7,"SOLO 4","ERR INVALID_MODE");
     CHECK(7,"SOLO_NEXT 1-ACTIONS","ERR NOT_IN_ROOM");
     CHECK(7,"SOLO 1","OK ROOM 1");
+    assert(ww_room_id(&l,7)==1 && ww_room_id(&l,3)==0);
     CHECK(7,"SOLO 2","ERR ALREADY_IN_ROOM");
     CHECK(7,"SOLO_NEXT","ERR INVALID_ARGUMENTS");
     CHECK(7,"SOLO_NEXT 1-ACTIONS","ERR WRONG_PHASE");

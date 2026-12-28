@@ -3,6 +3,7 @@
 #include "protocol.h"
 #include "auth_command.h"
 #include "room.h"
+#include "audit.h"
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -24,7 +25,8 @@
 
 typedef struct {
     int fd;
-    int closing;
+    const char *closing;
+    uint64_t connection;
     ww_framer input;
     char output[WW_TX_CAP];
     size_t sent;
@@ -49,9 +51,16 @@ static int nonblocking(int fd)
     return flags == -1 ? -1 : fcntl(fd, F_SETFL, flags | O_NONBLOCK);
 }
 
-static void disconnect(client *c)
+static ww_actor actor(const client *c)
+{
+    const ww_account *user = ww_session_current(c->sessions, c->slot);
+    return (ww_actor){c->connection, user ? user->id : 0, ww_room_id(c->lobby, c->slot)};
+}
+
+static void disconnect(client *c, const char *reason)
 {
     if (c->fd >= 0) {
+        ww_audit_event(actor(c), "DISCONNECT", reason);
         ww_room_leave(c->lobby, c->slot);
         ww_session_logout(c->sessions, c->slot);
         close(c->fd);
@@ -61,8 +70,11 @@ static void disconnect(client *c)
 
 static void connect_client(client *c, int fd)
 {
+    static uint64_t serial;
     c->fd = fd;
-    c->closing = 0;
+    c->connection = ++serial;
+    c->closing = NULL;
+    ww_audit_event(actor(c), "CONNECT", "ACCEPT");
     c->sent = 0;
     c->end = 0;
     ww_framer_init(&c->input);
@@ -101,16 +113,20 @@ static int process_line(void *context, const char *line)
     char response[WW_RESPONSE_CAP];
     ww_action action = WW_KEEP_CONNECTION;
     ww_lobby_tick(c->lobby, monotonic_ms());
+    int leaving = !strcmp(line, "LOGOUT") || !strcmp(line, "ROOM_LEAVE");
+    ww_actor before = {0};
+    if (leaving) before = actor(c);
     if (strcmp(line, "LOGOUT") == 0) ww_room_leave(c->lobby, c->slot);
     if (!ww_room_command(c->lobby, c->sessions, c->slot, line, response) &&
         !ww_auth_command(c->accounts, c->sessions, c->slot, line, response))
         action = ww_handle_command(line, response);
+    ww_audit_command(leaving ? before : actor(c), line, response);
     if (enqueue(c, response) != 0) {
-        disconnect(c);
+        disconnect(c, "TX_FULL");
         return 1;
     }
     if (action == WW_CLOSE_CONNECTION) {
-        c->closing = 1;
+        c->closing = "QUIT";
         return 1;
     }
     return 0;
@@ -121,22 +137,23 @@ static void read_client(client *c)
     char buffer[WW_IO_CHUNK];
     ssize_t n = recv(c->fd, buffer, sizeof buffer, 0);
     if (n == 0) {
-        c->closing = 1;
+        c->closing = "EOF";
         return;
     }
     if (n < 0) {
         if (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR) {
-            disconnect(c);
+            disconnect(c, "READ_ERROR");
         }
         return;
     }
     ww_frame_result result = ww_framer_feed(&c->input, buffer, (size_t)n,
                                             process_line, c);
     if (result == WW_FRAME_INVALID) {
+        ww_audit_event(actor(c), "REJECT", "BAD_FRAME");
         if (enqueue(c, "ERR BAD_FRAME\n") != 0) {
-            disconnect(c);
+            disconnect(c, "TX_FULL");
         } else {
-            c->closing = 1;
+            c->closing = "BAD_FRAME";
         }
     }
 }
@@ -154,7 +171,7 @@ static void write_client(client *c)
         }
     } else if (n == 0 ||
                (errno != EAGAIN && errno != EWOULDBLOCK && errno != EINTR)) {
-        disconnect(c);
+        disconnect(c, "WRITE_ERROR");
     }
 }
 
@@ -182,6 +199,7 @@ static void accept_clients(int listener, client *clients)
             }
         }
         if (slot == WW_MAX_CLIENTS) {
+            ww_audit_event((ww_actor){0}, "REJECT", "SERVER_FULL");
             const char full[] = "ERR SERVER_FULL\n";
             (void)send(fd, full, sizeof full - 1, 0);
             close(fd);
@@ -272,10 +290,21 @@ int main(int argc, char **argv)
         close(listener);
         return EXIT_FAILURE;
     }
+    const char *log_path = getenv("WW_LOG_FILE");
+    /* Alternate database paths are also used by isolated test servers. */
+    if (!log_path && argc < 4) log_path = "runtime/server.log";
+    if (log_path && (!strcmp(log_path, db_path) || ww_audit_open(log_path) < 0)) {
+        fprintf(stderr, "Cannot open a separate server log. Check WW_LOG_FILE.\n");
+        ww_accounts_close(&accounts);
+        close(listener);
+        return EXIT_FAILURE;
+    }
+    ww_audit_event((ww_actor){0}, "SERVER_START", "LISTEN");
     ww_sessions sessions;
     ww_sessions_init(&sessions);
     ww_lobby lobby;
     ww_lobby_init(&lobby);
+    lobby.on_step = ww_audit_step;
     const char *fast = getenv("WW_DEMO_FAST");
     if (fast && strcmp(fast,"1")==0) {
         lobby.actions_ms=2500;
@@ -331,7 +360,7 @@ int main(int argc, char **argv)
                 continue;
             }
             if (events & (POLLERR | POLLNVAL)) {
-                disconnect(c);
+                disconnect(c, "POLL_ERROR");
                 continue;
             }
             if (!c->closing && (events & (POLLIN | POLLHUP))) {
@@ -341,9 +370,9 @@ int main(int argc, char **argv)
                 write_client(c);
             }
             if (c->fd >= 0 && c->closing && c->sent == c->end) {
-                disconnect(c);
+                disconnect(c, c->closing);
             } else if (c->fd >= 0 && c->closing && (events & POLLHUP)) {
-                disconnect(c); /* Full peer hangup; no further writes possible. */
+                disconnect(c, "HANGUP"); /* Full peer hangup; no further writes possible. */
             }
         }
         if (fds[0].revents & POLLIN) {
@@ -351,9 +380,11 @@ int main(int argc, char **argv)
         }
     }
     for (int i = 0; i < WW_MAX_CLIENTS; ++i) {
-        disconnect(&clients[i]);
+        disconnect(&clients[i], "SHUTDOWN");
     }
     close(listener);
     ww_accounts_close(&accounts);
+    ww_audit_event((ww_actor){0}, "SERVER_STOP", exit_status == EXIT_SUCCESS ? "NORMAL" : "ERROR");
+    ww_audit_close();
     return exit_status;
 }

@@ -36,11 +36,13 @@ typedef struct {
 typedef struct {
     ww_room rooms[WW_ROOM_MAX];
     unsigned next_id;
+    void (*on_step)(const ww_game *);
     uint64_t now_ms, actions_ms, witch_ms, hunter_ms, discussion_ms, vote_ms;
 } ww_lobby;
 void ww_room_bot_chat(ww_room *r, unsigned seat, int pack, const char *text);
 void ww_lobby_init(ww_lobby *l);
 void ww_lobby_tick(ww_lobby *l, uint64_t now_ms);
+unsigned ww_room_id(const ww_lobby *l, size_t slot);
 void ww_room_leave(ww_lobby *l, size_t slot);
 int ww_room_command(ww_lobby *l, const ww_sessions *s, size_t slot,
                     const char *line, char response[WW_RESPONSE_CAP]);

@@ -32,6 +32,7 @@ static void begin_step(const ww_lobby *l, ww_room *r)
         if (duration > limit) duration = limit;
     }
     r->deadline_ms = duration ? l->now_ms + duration : 0;
+    if (l->on_step) l->on_step(g);
 }
 
 static void advance(const ww_lobby *l, ww_room *r)
@@ -57,11 +58,20 @@ static int64_t account_number(const char *s) {
     }
     return n;
 }
-static ww_room *find_member(ww_lobby *l, size_t slot, unsigned *index) {
+static int member_index(const ww_lobby *l, size_t slot, unsigned *index) {
     for (unsigned i=0;i<WW_ROOM_MAX;i++)
         for (unsigned j=0;j<l->rooms[i].count;j++)
-            if (l->rooms[i].slots[j]==slot) { *index=j; return &l->rooms[i]; }
-    return NULL;
+            if (l->rooms[i].slots[j]==slot) { *index=j; return (int)i; }
+    return -1;
+}
+static ww_room *find_member(ww_lobby *l, size_t slot, unsigned *index) {
+    int i = member_index(l, slot, index);
+    return i < 0 ? NULL : &l->rooms[i];
+}
+unsigned ww_room_id(const ww_lobby *l, size_t slot) {
+    unsigned j;
+    int i = member_index(l, slot, &j);
+    return i < 0 ? 0 : l->rooms[i].id;
 }
 static void reset_ready(ww_room *r) {
     memset(r->ready,0,sizeof r->ready);

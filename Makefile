@@ -3,6 +3,7 @@ CPPFLAGS += -I src/common -I src/server
 CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Werror
 BIN := bin
+AUDIT := src/server/audit.c
 COMMON := src/common/framing.c src/common/protocol.c
 ROOM := src/server/room.c src/server/bots.c
 ROOM_HEADERS := src/server/room.h src/server/bots.h
@@ -20,8 +21,8 @@ all: $(BIN)/werewolf_server $(BIN)/werewolf_client
 $(BIN):
 	mkdir -p $@
 
-$(BIN)/werewolf_server: src/server/main.c $(COMMON) $(HEADERS) $(AUTH) $(AUTH_HEADERS) $(ROOM) $(ROOM_HEADERS) $(GAME) $(GAME_HEADERS) | $(BIN)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) src/server/main.c $(COMMON) $(AUTH) $(ROOM) $(GAME) -o $@ $(AUTH_LIBS)
+$(BIN)/werewolf_server: src/server/main.c $(AUDIT) src/server/audit.h $(COMMON) $(HEADERS) $(AUTH) $(AUTH_HEADERS) $(ROOM) $(ROOM_HEADERS) $(GAME) $(GAME_HEADERS) | $(BIN)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) src/server/main.c $(AUDIT) $(COMMON) $(AUTH) $(ROOM) $(GAME) -o $@ $(AUTH_LIBS)
 
 $(BIN)/werewolf_client: src/client_cli/main.c | $(BIN)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< -o $@
@@ -38,16 +39,21 @@ $(BIN)/test_room: tests/unit/test_room.c $(ROOM) $(ROOM_HEADERS) $(GAME) $(GAME_
 $(BIN)/test_game: tests/unit/test_game.c $(GAME) $(GAME_HEADERS) | $(BIN)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/unit/test_game.c $(GAME) -o $@ $(CRYPTO_LIBS)
 
-unit: $(BIN)/test_common $(BIN)/test_accounts $(BIN)/test_room $(BIN)/test_game
+$(BIN)/test_audit: tests/unit/test_audit.c $(AUDIT) src/server/audit.h $(GAME) $(GAME_HEADERS) | $(BIN)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $< $(AUDIT) $(GAME) -o $@ $(CRYPTO_LIBS)
+
+unit: $(BIN)/test_audit $(BIN)/test_common $(BIN)/test_accounts $(BIN)/test_room $(BIN)/test_game
 	./$(BIN)/test_common
 	./$(BIN)/test_accounts
 	./$(BIN)/test_room
 	./$(BIN)/test_game
+	./$(BIN)/test_audit
 
 integration: all
 	python3 tests/integration/test_network.py
 	python3 tests/integration/test_auth.py
 	python3 tests/integration/test_room.py
+	python3 tests/integration/test_audit.py
 
 test: unit integration
 
@@ -62,7 +68,9 @@ coverage:
 	./coverage/test_room
 	$(CC) $(CPPFLAGS) -std=c11 -Wall -Wextra -Wpedantic -Werror -O0 -g --coverage $(abspath tests/unit/test_game.c) $(abspath $(GAME)) -o coverage/test_game $(CRYPTO_LIBS)
 	./coverage/test_game
-	cd coverage && gcov -b test_common-framing.gcno test_common-protocol.gcno test_accounts-accounts.gcno test_accounts-session.gcno test_accounts-auth_command.gcno test_room-room.gcno test_room-bots.gcno test_game-game.gcno
+	$(CC) $(CPPFLAGS) -std=c11 -Wall -Wextra -Wpedantic -Werror -O0 -g --coverage $(abspath tests/unit/test_audit.c) $(abspath $(AUDIT)) $(abspath $(GAME)) -o coverage/test_audit $(CRYPTO_LIBS)
+	./coverage/test_audit
+	cd coverage && gcov -b test_audit-audit.gcno test_common-framing.gcno test_common-protocol.gcno test_accounts-accounts.gcno test_accounts-session.gcno test_accounts-auth_command.gcno test_room-room.gcno test_room-bots.gcno test_game-game.gcno
 
 clean:
 	rm -rf $(BIN) coverage
